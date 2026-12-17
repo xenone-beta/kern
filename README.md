@@ -1,0 +1,77 @@
+<div align="center">
+
+<img src="docs/logo.svg" width="112" alt="Kern">
+
+# KERN
+
+**Монитор ПК для Windows 11: показывает, что происходит с железом и почему лагает**
+
+[![Build](https://github.com/xenone-beta/kern/actions/workflows/build.yml/badge.svg)](https://github.com/xenone-beta/kern/actions/workflows/build.yml)
+![Version](https://img.shields.io/badge/version-0.2.0-c99a4e?style=flat-square)
+![Windows 11](https://img.shields.io/badge/Windows-11-1b1917?style=flat-square)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-8fa387?style=flat-square&logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-stable-b0635a?style=flat-square&logo=rust&logoColor=white)
+
+[Скачать](https://github.com/xenone-beta/kern/actions) · [Возможности](#возможности) · [Сборка](#сборка) · [Настройка](#настройка)
+
+<img src="docs/overview.png" width="860" alt="Главный экран Kern">
+
+</div>
+
+---
+
+## Возможности
+
+| | |
+|:--|:--|
+| **Железо** | CPU, GPU, RAM, температуры на круговых шкалах, автоопределение комплектующих |
+| **Диагностика** | Подсказывает причину тормозов: перегрев, забитая память, тяжёлая программа |
+| **Процессы** | Список с иконками, мягкое закрытие, принудительное только отдельным шагом |
+| **Игровой режим** | Закрытие выбранного фонового софта одной кнопкой |
+| **HUD** | Поверх экрана: нагрузка, пинг, FPS и 1% low. Угол и прозрачность настраиваются |
+| **Система** | Диски, скорость сети, пинг, уведомления о перегреве, трей |
+| **Интерфейс** | Свой titlebar, боковое меню, компактный режим, RU / EN |
+
+<div align="center">
+<img src="docs/compact.png" width="300" alt="Компактный режим">
+<br><sub>Компактный режим. Скриншоты сделаны на демонстрационных данных</sub>
+</div>
+
+## Установка
+
+1. Открой [Actions](https://github.com/xenone-beta/kern/actions) и выбери последнюю успешную сборку
+2. Скачай `Kern-Windows` из раздела **Artifacts**
+3. Распакуй и запусти установщик
+
+> [!NOTE]
+> У установщика нет подписи, поэтому SmartScreen может показать предупреждение.
+
+## Сборка
+
+На GitHub: push в `main` или **Actions → Build Kern → Run workflow**.
+
+Локально (Rust, Node.js 22, Visual Studio C++ Build Tools):
+
+```bash
+npm install
+npm run dev     # разработка
+npm run build   # установщик .exe
+```
+
+## Настройка
+
+| Что | Как |
+|:--|:--|
+| HUD | `Ctrl` + `Shift` + `K`, в играх нужен оконный режим без рамки |
+| Выйти полностью | Правый клик по иконке в трее → Выход |
+| Температура CPU, GPU AMD / Intel | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) от администратора, Options → Remote Web Server → Run, порт 8085 |
+| FPS и 1% low | Консольный [PresentMon](https://github.com/GameTechDev/PresentMon/releases) как `PresentMon.exe` рядом с `kern.exe`, Kern от администратора |
+| Пинг | Время TCP-подключения к `1.1.1.1:443` |
+
+## Стек
+
+`Tauri 2` · `Rust` · `HTML / CSS / JS` · `sysinfo` · `NVML`
+
+---
+
+<div align="center"><sub>made by <a href="https://github.com/xenone-beta">xenone-beta</a></sub></div>
