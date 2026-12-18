@@ -1,1 +1,1 @@
-{ "name": "kern-setup", "version": "0.2.5", "private": true, "devDependencies": { "@tauri-apps/cli": "^2" } }
+{ "name": "kern-setup", "version": "0.2.6", "private": true, "devDependencies": { "@tauri-apps/cli": "^2" } }

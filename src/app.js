@@ -2,21 +2,19 @@ const T={ru:{overview:"Обзор",procs:"Процессы",game:"Игровой
  close:"Закрыть",closing:"Закрываю...",force:"Принудительно",sure:"Точно?",sys:"Системный",closed:"Закрыто",fail:"Не удалось закрыть",still:"Не закрылось. Возможно, ждёт сохранения",
  ok:"Всё спокойно",okd:"Явных причин для тормозов нет",ram:"Память почти забита",ramd:"Больше всего занимает",cpu:"Процессор перегружен",cpud:"Больше всего грузит",
  hot:"Перегрев",hotd:"Проверь охлаждение и закрой тяжёлые программы",gpu:"Видеокарта на пределе",gpud:"В игре это нормально",
- notemp:"Нужен драйвер: раздел Kern",nogpu:"Нет данных",threads:"потоков",gb:"ГБ",nt:"Kern: перегрев",
+ notemp:"Нет данных, см. раздел Kern",nogpu:"Нет данных",threads:"потоков",gb:"ГБ",nt:"Kern: перегрев",
  gamed:"Отметь программы, которые мешают играть. Kern попросит их закрыться, принудительно ничего не убивает.",run:"Включить игровой режим",pick:"Ничего не отмечено",off:"не запущено",
  general:"Основное",lang:"Язык",tcpu:"Уведомлять при CPU, °C",tgpu:"Уведомлять при GPU, °C",corner:"Положение",opacity:"Прозрачность",c:["Сверху слева","Сверху справа","Снизу слева","Снизу справа"],
- fpsd:"Для FPS положи PresentMon.exe (консольная версия от Intel) рядом с kern.exe и запусти Kern от администратора.",
- missing:"PresentMon.exe не найден рядом с kern.exe",admin:"PresentMon не запустился. Запусти Kern от администратора",
+  
  hw:"Комплектующие",hwq:"Проверить комплектующие?",hwd:"Kern определит процессор, видеокарту и оперативную память. Занимает пару секунд, данные никуда не отправляются.",scan:"Проверить",later:"Позже",done:"Готово",scanning:"Проверяю...",hwfail:"Не удалось определить. Попробуй ещё раз",none:"Проверка ещё не проводилась"},
 en:{overview:"Overview",procs:"Processes",game:"Game mode",settings:"Settings",history:"Load, last 3 minutes",disk:"Disks",net:"Network",ping:"Ping",top:"Top consumers",
  close:"Close",closing:"Closing...",force:"Force end",sure:"Sure?",sys:"System",closed:"Closed",fail:"Could not close",still:"Still running. It may be waiting for you to save",
  ok:"All clear",okd:"No obvious cause of lag",ram:"Memory is almost full",ramd:"Biggest user:",cpu:"CPU is overloaded",cpud:"Heaviest app:",
  hot:"Overheating",hotd:"Check cooling and close heavy apps",gpu:"GPU is maxed out",gpud:"Normal in a game",
- notemp:"Driver needed: Kern page",nogpu:"No data",threads:"threads",gb:"GB",nt:"Kern: overheating",
+ notemp:"No data, see the Kern page",nogpu:"No data",threads:"threads",gb:"GB",nt:"Kern: overheating",
  gamed:"Pick the apps that get in the way. Kern asks them to close and never force-kills here.",run:"Start game mode",pick:"Nothing selected",off:"not running",
  general:"General",lang:"Language",tcpu:"Alert at CPU, °C",tgpu:"Alert at GPU, °C",corner:"Position",opacity:"Opacity",c:["Top left","Top right","Bottom left","Bottom right"],
- fpsd:"For FPS, put PresentMon.exe (Intel's console build) next to kern.exe and run Kern as administrator.",
- missing:"PresentMon.exe not found next to kern.exe",admin:"PresentMon did not start. Run Kern as administrator",
+  
  hw:"Hardware",hwq:"Check your hardware?",hwd:"Kern will detect your CPU, GPU and RAM. Takes a couple of seconds, nothing is sent anywhere.",scan:"Check",later:"Later",done:"Done",scanning:"Checking...",hwfail:"Detection failed. Try again",none:"Not checked yet"}};
 const get=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}};
 const set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
@@ -24,7 +22,7 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],tau
 const G=2**30,calls=window.__calls=[];
 const invoke=async(c,a)=>{if(tauri)return tauri.core.invoke(c,a);calls.push([c,a]);
  if(c=="detect_hardware")return{cpu:"AMD Ryzen 7 7800X3D",threads:16,ram:32*G,gpus:["NVIDIA GeForce RTX 4070"],os:"Windows 11 Pro"};
- if(c=="admin_status")return false;if(c=="check_update")return{version:"0.3.0"};
+ if(c=="core_status")return{connected:true,admin:false,task:false,driver:false};if(c=="check_update")return{version:"0.3.0",notes:"Добавлено\n- Свой драйвер\n\nУлучшено\n- Обновления"};
  if(c=="benchmark")return{cpu_single:812,cpu_multi:9140,ram_gbs:21.4,disk_mbs:1830};
  if(c=="close_app")return a.force?"closed":a.name=="Code.exe"?"running":"closed";return null};
 let lang=get("lang","ru"),last=null,series="cpu",hw=get("hw",null),game=get("game",[]);
@@ -35,14 +33,18 @@ Object.assign(T.en,{bench:"Benchmark",benchd:"About 6 seconds. Close heavy apps 
  hotkey:"Hotkey",press:"Press a combination...",keyfail:"That combination is taken",autohud:"Show HUD when a game is running",edit:"Edit dashboard",editdone:"Done",up_:"Up",down_:"Down",hide:"Hide",unhide:"Show"});
 Object.assign(T.ru,{tag:"Монитор ПК для Windows",aboutd:"Нагрузка, температуры, FPS и причины тормозов в одном окне. Всё считается на твоём компьютере, данные никуда не отправляются. Единственный сетевой запрос: проверка обновлений на GitHub.",
  upd:"Обновления",updok:"Установлена последняя версия",updnew:"Доступна версия",updcheck:"Проверить",updgo:"Обновить",updbusy:"Загрузка...",updfail:"Не удалось проверить обновления",updbad:"Не удалось обновить",
- rights:"Права администратора",yes:"Есть",no:"Нет",elev:"Получить",drv:"Драйвер температуры CPU",drvrun:"Установить",drvd:"Для температуры процессора и FPS нужны права администратора. Драйвер PawnIO ставится один раз, потребуется перезапуск Kern.",
- links:"Ссылки",open:"Открыть",rel:"Релизы",bug:"Сообщить об ошибке",drvfail:"Не удалось запустить установку драйвера",elevfail:"Запрос прав отменён"});
+  links:"Ссылки",open:"Открыть",rel:"Релизы",bug:"Сообщить об ошибке",drvfail:"Не удалось запустить установку драйвера",elevfail:"Запрос прав отменён"});
 Object.assign(T.en,{tag:"PC monitor for Windows",aboutd:"Load, temperatures, FPS and the reasons for lag in one window. Everything is computed on your PC and nothing is sent anywhere. The only network request is the update check on GitHub.",
  upd:"Updates",updok:"You have the latest version",updnew:"Version available:",updcheck:"Check",updgo:"Update",updbusy:"Downloading...",updfail:"Could not check for updates",updbad:"Update failed",
- rights:"Administrator rights",yes:"Yes",no:"No",elev:"Get",drv:"CPU temperature driver",drvrun:"Install",drvd:"CPU temperature and FPS need administrator rights. The PawnIO driver is installed once; restart Kern afterwards.",
- links:"Links",open:"Open",rel:"Releases",bug:"Report a bug",drvfail:"Could not start the driver installer",elevfail:"Elevation cancelled"});
-T.ru.admin="Нужны права администратора: Настройки > Kern";T.en.admin="Administrator rights needed: open the Kern page";
+  links:"Links",open:"Open",rel:"Releases",bug:"Report a bug",drvfail:"Could not start the driver installer",elevfail:"Elevation cancelled"});
+T.ru.admin0="Нужны права администратора: Настройки > Kern";T.en.admin0="Administrator rights needed: open the Kern page";
 T.ru.fpsd="Свой счётчик, ничего скачивать не нужно. Работает с правами администратора (раздел Kern).";T.en.fpsd="Built-in counter, nothing to download. Needs administrator rights (Kern page).";
+Object.assign(T.ru,{missing:"Ядро Kern не найдено",admin:"Для FPS ядру нужны права администратора (раздел Kern)",core:"Ядро Kern",corest:"Состояние",coreon:"Работает",coreoff:"Не запущено",coreadmin:"Работает, администратор",
+ coreadm:"Права администратора",coreadmb:"Запустить с правами",coreauto:"Запускать ядро с Windows",coreautod:"Один запрос UAC, дальше без вопросов",drv:"Драйвер KCPUTemp",drvd:"Экспериментальный. Точная температура CPU. Windows загрузит его только с доверенной подписью, см. README",drvrun:"Установить",
+ cored:"Ядро kern-core входит в Kern и считает FPS и температуру. Без драйвера температура берётся из термозон Windows и может быть температурой платы, а не процессора. Это видно в карточке CPU.",zone:"Термозона платы",updnone:"Нового нет",notes:"Что нового"});
+Object.assign(T.en,{missing:"Kern core not found",admin:"The core needs administrator rights for FPS (Kern page)",core:"Kern core",corest:"Status",coreon:"Running",coreoff:"Not running",coreadmin:"Running, administrator",
+ coreadm:"Administrator rights",coreadmb:"Restart elevated",coreauto:"Start the core with Windows",coreautod:"One UAC prompt, no questions after that",drv:"KCPUTemp driver",drvd:"Experimental. Exact CPU temperature. Windows loads it only with a trusted signature, see README",drvrun:"Install",
+ cored:"kern-core ships inside Kern and computes FPS and temperature. Without the driver, temperature comes from Windows thermal zones and may be the board, not the CPU. The CPU card says so.",zone:"Board thermal zone",updnone:"Nothing new",notes:"What is new"});
 const t=k=>T[lang][k],hist={cpu:[],gpu:[],ram:[]},icons={},states={};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 function toast(m){const e=$("#toast");e.textContent=m;e.classList.add("on");clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove("on"),2600)}
@@ -95,7 +97,7 @@ async function watchGame(g){if(!$("#autohud").checked)g=null;
  else if(game_&&++misses>=4){game_=null;if(hudByUs)invoke("set_overlay",{on:false});hudByUs=false}}
 function render(s,push=true){last=s;if(push)watchGame(s.game);const lc=+$("#tcpu").value,lg=+$("#tgpu").value,rp=s.ram_total?s.ram_used/s.ram_total*100:0,g=b=>(b/G).toFixed(1);
  if(push)for(const [k,v] of [["cpu",s.cpu],["gpu",s.gpu],["ram",rp]]){hist[k].push(v||0);if(hist[k].length>120)hist[k].shift()}
- card("cpu",s.cpu,s.cpu_temp==null?t("notemp"):(hw?.cpu||s.threads+" "+t("threads")),s.cpu_temp,lc);
+ card("cpu",s.cpu,s.cpu_temp==null?t("notemp"):(s.cpu_temp_src=="zone"?t("zone")+" · ":"")+(hw?.cpu||s.threads+" "+t("threads")),s.cpu_temp,lc);
  card("gpu",s.gpu,s.gpu==null&&s.gpu_temp==null?t("nogpu"):(s.gpu_name||hw?.gpus?.join(", ")),s.gpu_temp,lg);
  card("ram",rp,`${g(s.ram_used)} / ${g(s.ram_total)} ${t("gb")}`,null,0);
  plot();
@@ -121,9 +123,10 @@ function saveHud(){set("hud",hud);$$("#corners button").forEach((b,i)=>{b.classL
 $$("#corners button").forEach(b=>b.onclick=()=>{hud.corner=b.dataset.c;saveHud()});
 $$("[data-m]").forEach(i=>{i.checked=hud[i.dataset.m];i.onchange=()=>{hud[i.dataset.m]=i.checked;saveHud()}});
 $("#opacity").value=hud.opacity;$("#opacity").oninput=e=>{hud.opacity=+e.target.value;set("hud",hud)};
-async function fps(on){try{await invoke("set_fps",{on});set("fps",on)}catch(e){$("#fps").checked=false;set("fps",false);toast(t(String(e).includes("missing")?"missing":"admin"))}}
+async function fps(on){try{await invoke("set_fps",{on});set("fps",on)}catch(e){$("#fps").checked=false;set("fps",false);toast(t(/missing|core/.test(String(e))?"missing":"admin"))}}
 $("#fps").checked=get("fps",false);$("#fps").onchange=e=>fps(e.target.checked);if($("#fps").checked)fps(true);
-function show(v){$$(".view").forEach(s=>s.hidden=s.id!="v-"+v);$$("nav [data-view]").forEach(b=>b.classList.toggle("on",b.dataset.view==v))}
+let page_="overview";
+function show(v){page_=v;$$(".view").forEach(s=>s.hidden=s.id!="v-"+v);$$("nav [data-view]").forEach(b=>b.classList.toggle("on",b.dataset.view==v))}
 $$("nav [data-view]").forEach(b=>b.onclick=()=>show(b.dataset.view));
 $$("[data-win]").forEach(b=>b.onclick=()=>invoke("window_action",{action:b.dataset.win}));
 let compact=false;
@@ -156,17 +159,21 @@ $("#benchrun").onclick=async()=>{const b=$("#benchrun");b.disabled=true;b.textCo
  }catch{toast(t("benchfail"))}
  b.disabled=false;b.textContent=t("benchrun")};
 let upd=null;
-async function checkUpd(){const b=$("#updbtn"),x=$("#updtext");b.disabled=true;
- try{upd=await invoke("check_update");x.textContent=upd?t("updnew")+" "+upd.version:t("updok");b.textContent=t(upd?"updgo":"updcheck")}
+async function checkUpd(){const b=$("#updbtn"),x=$("#updtext"),n=$("#updnotes");b.disabled=true;
+ try{upd=await invoke("check_update");x.textContent=upd?t("updnew")+" "+upd.version:t("updok");b.textContent=t(upd?"updgo":"updcheck");
+  n.hidden=!(upd&&upd.notes);n.textContent=upd?.notes||""}
  catch{upd=null;x.textContent=t("updfail");b.textContent=t("updcheck")}b.disabled=false}
 $("#updbtn").onclick=async()=>{if(!upd)return checkUpd();const b=$("#updbtn");b.disabled=true;b.textContent=t("updbusy");
  try{await invoke("install_update")}catch{toast(t("updbad"));b.disabled=false;b.textContent=t("updgo")}};
-let admin=false;
-async function adminState(){admin=!!(await invoke("admin_status"));const e=$("#adm");e.replaceChildren();
- if(admin)e.textContent=t("yes");else{const b=el("button","",t("elev"));b.onclick=()=>invoke("relaunch_admin").catch(()=>toast(t("elevfail")));e.append(b)}}
-$("#drvbtn").onclick=()=>invoke("install_driver").catch(()=>toast(t("drvfail")));
+async function coreState(){const c=await invoke("core_status");if(!c)return;
+ $("#corest").textContent=!c.connected?t("coreoff"):c.admin?t("coreadmin"):t("coreon");
+ $("#coreadm").disabled=!c.connected||c.admin;$("#coreauto").classList.toggle("on",!!c.task);$("#drvbtn").disabled=false}
+$("#coreadm").onclick=async()=>{try{await invoke("core_elevate")}catch{toast(t("elevfail"))}setTimeout(coreState,2500)};
+$("#coreauto").onclick=async e=>{const on=!e.currentTarget.classList.contains("on");try{await invoke("core_autostart",{on})}catch{toast(t("elevfail"))}setTimeout(coreState,2500)};
+setInterval(()=>{if(page_=="about")coreState()},3000);
+$("#drvbtn").onclick=()=>invoke("install_driver").then(()=>setTimeout(coreState,2500)).catch(()=>toast(t("drvfail")));
 $$("[data-link]").forEach(b=>b.onclick=()=>invoke("open_link",{which:b.dataset.link}));
-(async()=>{try{if(tauri)$("#ver").textContent=await tauri.app.getVersion()}catch{}adminState();checkUpd()})();
+(async()=>{try{if(tauri)$("#ver").textContent=await tauri.app.getVersion()}catch{}coreState()})();
 function i18n(){applyLayout();keyLabel();document.documentElement.lang=lang;$$("[data-t]").forEach(e=>e.textContent=t(e.dataset.t));$("#lang").textContent=lang=="ru"?"English":"Русский";
  config();saveHud();renderHw();if(last)render(last,false)}
 $("#lang").onclick=()=>{lang=lang=="ru"?"en":"ru";set("lang",lang);i18n()};
@@ -178,7 +185,7 @@ invoke("install_prefs").then(raw=>{try{const pr=JSON.parse(raw||"{}");if(ACC[pr.
 i18n();
 if(!get("seen",false))$("#modal").hidden=false;
 if(tauri)tauri.event.listen("stats",e=>render(e.payload));
-else{let k=0;const m=()=>{k++;render({cpu:42+Math.sin(k/4)*14+Math.random()*8,threads:16,cpu_temp:64,gpu:68+Math.cos(k/6)*16+Math.random()*6,gpu_temp:78,gpu_name:"NVIDIA GeForce RTX 4070",ram_used:19.4*G,ram_total:32*G,
+else{let k=0;const m=()=>{k++;render({cpu:42+Math.sin(k/4)*14+Math.random()*8,threads:16,cpu_temp:64,cpu_temp_src:"zone",gpu:68+Math.cos(k/6)*16+Math.random()*6,gpu_temp:78,gpu_name:"NVIDIA GeForce RTX 4070",ram_used:19.4*G,ram_total:32*G,
  disks:[{name:"C:\\",used:612*G,total:931*G},{name:"D:\\",used:1204*G,total:1863*G}],down:8.4*2**20,up:640*1024,ping:23,fps:144,fps_low:97,
  procs:[["chrome.exe",12.4,6.2],["Code.exe",6.1,2.3],["Discord.exe",2.8,.9],["Telegram.exe",1.2,.6],["dwm.exe",1,.3]].map(([name,cpu,r])=>({name,path:null,cpu,ram:r*G,protected:name=="dwm.exe"}))})};
  for(let j=0;j<110;j++)m();setInterval(m,1500)}

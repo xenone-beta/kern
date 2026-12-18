@@ -7,7 +7,7 @@
 **Монитор ПК для Windows 11: показывает, что происходит с железом и почему лагает**
 
 [![Build](https://github.com/xenone-beta/kern/actions/workflows/build.yml/badge.svg)](https://github.com/xenone-beta/kern/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-0.2.5-c99a4e?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.6-c99a4e?style=flat-square)
 ![Windows 11](https://img.shields.io/badge/Windows-11-1b1917?style=flat-square)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-8fa387?style=flat-square&logo=tauri&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-stable-b0635a?style=flat-square&logo=rust&logoColor=white)
@@ -65,13 +65,29 @@ npm run build   # установщик .exe
 |:--|:--|
 | HUD | `Ctrl` + `Shift` + `K`, в играх нужен оконный режим без рамки |
 | Выйти полностью | Правый клик по иконке в трее → Выход |
-| Температура CPU | В установщике есть модуль и драйвер PawnIO: Kern → «Установить», затем запуск от администратора |
-| FPS и 1% low | Встроенный счётчик, Kern от администратора (раздел Kern) |
+| Температура CPU | Без настроек берётся из термозон Windows (иногда это плата). Точная: драйвер `KCPUTemp`, см. ниже |
+| FPS и 1% low | Свой счётчик в ядре. Раздел Kern → «Запустить с правами», один запрос UAC |
 | Пинг | Время TCP-подключения к `1.1.1.1:443` |
+
+## Ядро и драйвер
+
+Kern состоит из трёх своих частей, чужих программ и библиотек нет:
+
+| Часть | Что делает |
+|:--|:--|
+| `kern.exe` | Окно, трей, HUD. Работает без прав администратора |
+| `kern-core.exe` | Считает FPS (ETW) и температуру. Только чтение, слушает `127.0.0.1`, общий секрет в профиле пользователя |
+| `KCPUTemp.sys` | Необязательный драйвер: одна функция, температура CPU. Открыть может только администратор |
+
+> [!WARNING]
+> `KCPUTemp` экспериментальный и не проверялся на железе. Windows 11 загружает только подписанные драйверы.
+> Сборка подписывается одноразовым тестовым сертификатом, поэтому нужен режим тестовой подписи
+> (`bcdedit /set testsigning on`, снижает защиту системы, требует выключенного Secure Boot)
+> и сертификат `KCPUTemp.cer` в доверенных. Если не готов, просто не ставь драйвер: Kern работает без него.
 
 ## Стек
 
-`Tauri 2` · `Rust` · `HTML / CSS / JS` · `sysinfo` · `NVML`
+`Tauri 2` · `Rust` · `C (драйвер)` · `HTML / CSS / JS` · `sysinfo`. Видеокарты читаются через библиотеки их драйверов (NVML, ADL)
 
 ---
 

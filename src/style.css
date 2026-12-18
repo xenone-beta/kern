@@ -100,4 +100,9 @@ body.compact .bar-top b,body.compact .win[data-win=maximize]{display:none}
 .ctl{display:none;gap:6px;justify-content:flex-end;margin-bottom:6px}
 .editing .ctl{display:flex}.ctl button{height:26px;font-size:11px}
 body.compact .editbar{display:none}
+.notes{white-space:pre-wrap;font:12px/1.5 Inter,"Segoe UI",sans-serif;color:var(--muted);max-height:220px;overflow:auto;padding:12px 0 6px;user-select:text}
+.field small{display:block;color:var(--muted);font-size:11px;max-width:380px}
+.tg{width:40px;height:22px;border-radius:11px;background:var(--panel-2);border:1px solid var(--line);position:relative;cursor:pointer;flex:none;transition:background 200ms var(--ease)}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform 250ms var(--pop),background 200ms}
+.tg.on{background:color-mix(in srgb,var(--accent) 35%,var(--panel-2))}.tg.on::after{transform:translateX(18px);background:var(--accent)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

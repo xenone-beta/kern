@@ -1,8 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bench;
-mod fps;
-mod sensors;
+mod kcore;
 mod update;
 #[cfg(windows)]
 mod amd;
@@ -32,7 +31,7 @@ fn install_prefs(app: AppHandle) -> String {
 #[tauri::command]
 fn admin_status() -> bool { is_admin() }
 
-fn run_elevated(path: &std::path::Path) -> Result<(), String> {
+pub(crate) fn run_elevated(path: &std::path::Path) -> Result<(), String> {
     // path goes through an env var, never into the script text; Windows shows the UAC prompt
     let out = hidden("powershell").env("KERN_RUN", path)
         .args(["-NoProfile", "-Command", "Start-Process -FilePath $env:KERN_RUN -Verb RunAs -ErrorAction Stop"])
@@ -43,17 +42,19 @@ fn run_elevated(path: &std::path::Path) -> Result<(), String> {
 #[tauri::command(async)]
 fn relaunch_admin(app: AppHandle) -> Result<(), String> {
     run_elevated(&std::env::current_exe().map_err(|e| e.to_string())?)?;
-    fps::stop();
+    kcore::shutdown();
     app.exit(0);
     Ok(())
 }
 
 #[tauri::command(async)]
-fn install_driver(app: AppHandle) -> Result<(), String> {
-    let p = app.path().resolve("resources/PawnIO_setup.exe", tauri::path::BaseDirectory::Resource).map_err(|e| e.to_string())?;
-    if !p.exists() { return Err("missing".into()); }
-    run_elevated(&p)
-}
+fn core_status() -> kcore::Status { kcore::status() }
+#[tauri::command(async)]
+fn core_elevate() -> Result<(), String> { kcore::elevate() }
+#[tauri::command(async)]
+fn core_autostart(on: bool) -> Result<(), String> { if on { kcore::install_autostart() } else { kcore::remove_autostart() } }
+#[tauri::command(async)]
+fn install_driver() -> Result<(), String> { kcore::install_driver() }
 
 #[tauri::command]
 fn open_link(which: String) {
@@ -113,7 +114,7 @@ pub(crate) fn hidden(program: impl AsRef<OsStr>) -> Command {
 
 #[derive(Serialize, Clone)]
 struct Stats {
-    cpu: f32, threads: usize, cpu_temp: Option<f32>,
+    cpu: f32, threads: usize, cpu_temp: Option<f32>, cpu_temp_src: String,
     gpu: Option<f32>, gpu_temp: Option<f32>, gpu_name: Option<String>,
     ram_used: u64, ram_total: u64, procs: Vec<Proc>,
     disks: Vec<Disk>, down: f64, up: f64, ping: u32,
@@ -122,33 +123,6 @@ struct Stats {
 
 #[derive(Default)]
 struct Lhm { cpu_temp: Option<f32>, gpu_temp: Option<f32>, gpu_load: Option<f32> }
-
-// LibreHardwareMonitor web server: CPU temps, plus AMD / Intel GPU data
-fn walk(v: &serde_json::Value, out: &mut Lhm) {
-    let text = v["Text"].as_str().unwrap_or("");
-    let kind = v["Type"].as_str().unwrap_or("");
-    let val = v["Value"].as_str()
-        .and_then(|s| s.split_whitespace().next())
-        .and_then(|s| s.replace(',', ".").parse::<f32>().ok());
-    match (kind, text) {
-        ("Temperature", "CPU Package" | "Core (Tctl/Tdie)" | "Core (Tctl)") => out.cpu_temp = out.cpu_temp.or(val),
-        ("Temperature", "GPU Core") => out.gpu_temp = out.gpu_temp.or(val),
-        ("Load", "GPU Core") => out.gpu_load = out.gpu_load.or(val),
-        _ => {}
-    }
-    if let Some(children) = v["Children"].as_array() {
-        for c in children { walk(c, out); }
-    }
-}
-
-fn read_lhm(agent: &ureq::Agent) -> Lhm {
-    let mut out = Lhm::default();
-    if let Ok(body) = agent.get("http://127.0.0.1:8085/data.json").call()
-        .map_err(|_| ()).and_then(|r| r.into_string().map_err(|_| ())) {
-        if let Ok(v) = serde_json::from_str(&body) { walk(&v, &mut out); }
-    }
-    out
-}
 
 #[tauri::command]
 fn set_config(cfg: State<Mutex<Config>>, cpu_limit: f32, gpu_limit: f32, title: String) {
@@ -207,7 +181,7 @@ fn app_icon(path: String) -> Option<String> {
 
 #[tauri::command(async)]
 fn set_fps(on: bool) -> Result<(), String> {
-    if on { fps::start() } else { fps::stop(); Ok(()) }
+    kcore::set_fps(on)
 }
 
 #[tauri::command]
@@ -316,7 +290,6 @@ fn sampler(app: AppHandle) {
     let pdh = win::GpuLoad::new();
     #[cfg(windows)]
     let amd = amd::Amd::new();
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_millis(500)).build();
     let mut last_alert: Option<Instant> = None;
     let mut nets = Networks::new_with_refreshed_list();
     let mut disks = Disks::new_with_refreshed_list();
@@ -353,8 +326,7 @@ fn sampler(app: AppHandle) {
         });
         procs.truncate(15);
 
-        let lhm = read_lhm(&agent);
-        let (mut gpu, mut gpu_temp, mut gpu_name) = (lhm.gpu_load, lhm.gpu_temp, None);
+        let (mut gpu, mut gpu_temp, mut gpu_name) = (None::<f32>, None::<f32>, None::<String>);
         // with several NVIDIA cards, take the one with the most memory
         let best = nvml.as_ref().and_then(|n| {
             (0..n.device_count().ok()?).filter_map(|i| n.device_by_index(i).ok())
@@ -371,7 +343,8 @@ fn sampler(app: AppHandle) {
         if gpu.is_none() { gpu = pdh.as_ref().and_then(|p| p.read()); }
         #[cfg(windows)]
         if gpu_temp.is_none() { gpu_temp = amd.as_ref().and_then(|a| a.temp()); }
-        let frames = fps::read(foreground());
+        let frames = kcore::fps(foreground());
+        let cpu_t = kcore::temp();
         let stats = Stats {
             disks: disks.list().iter().map(|d| Disk {
                 name: d.mount_point().to_string_lossy().to_string(),
@@ -380,7 +353,7 @@ fn sampler(app: AppHandle) {
             down: down as f64 / secs, up: up as f64 / secs, ping: PING.load(Ordering::Relaxed),
             game: current_game(&sys),
             fps: frames.map(|f| f.0), fps_low: frames.map(|f| f.1),
-            cpu: sys.global_cpu_usage(), threads, cpu_temp: sensors::cpu_temp().or(lhm.cpu_temp),
+            cpu: sys.global_cpu_usage(), threads, cpu_temp: cpu_t.0, cpu_temp_src: cpu_t.1,
             gpu, gpu_temp, gpu_name,
             ram_used: sys.used_memory(), ram_total: sys.total_memory(), procs,
         };
@@ -418,7 +391,7 @@ fn main() {
         .manage(Mutex::new(Config { cpu_limit: 90.0, gpu_limit: 85.0, title: "Kern".into() }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![set_config, close_app, toggle_overlay, detect_hardware, app_icon, set_fps, place_hud, window_action, set_compact, benchmark, set_overlay, set_hotkey, admin_status, install_prefs, relaunch_admin, install_driver, open_link, update::check_update, update::install_update])
+        .invoke_handler(tauri::generate_handler![set_config, close_app, toggle_overlay, detect_hardware, app_icon, set_fps, place_hud, window_action, set_compact, benchmark, set_overlay, set_hotkey, admin_status, install_prefs, relaunch_admin, install_driver, core_status, core_elevate, core_autostart, open_link, update::check_update, update::install_update])
         .setup(|app| {
             *HOTKEY.lock().unwrap() = "ctrl+shift+k".into();
             if let Err(e) = bind(app.handle(), "ctrl+shift+k") { eprintln!("shortcut unavailable: {e}"); }
@@ -434,7 +407,7 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main(app),
                     "hud" => toggle(app),
-                    "quit" => { fps::stop(); app.exit(0) }
+                    "quit" => { kcore::shutdown(); app.exit(0) }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -443,7 +416,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            sensors::start(app.handle());
+            kcore::start(app.handle());
             let handle = app.handle().clone();
             thread::spawn(move || sampler(handle));
             Ok(())
@@ -459,6 +432,6 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running Kern")
         .run(|_, event| {
-            if let tauri::RunEvent::Exit = event { fps::stop(); }
+            if let tauri::RunEvent::Exit = event { kcore::shutdown(); }
         });
 }

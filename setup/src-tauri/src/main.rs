@@ -95,7 +95,7 @@ fn shortcut(kind: &str, target: &Path, remove: bool) {
 }
 
 fn stop_kern() {
-    for n in ["kern.exe", "KernSensors.exe"] { let _ = hidden("taskkill").args(["/F", "/IM", n]).output(); }
+    for n in ["kern.exe", "kern-core.exe"] { let _ = hidden("taskkill").args(["/F", "/IM", n]).output(); }
     thread::sleep(std::time::Duration::from_millis(700));
 }
 
@@ -181,6 +181,7 @@ fn uninstall(dir: String) -> Result<(), String> {
     shortcut("Desktop", &dir.join("kern.exe"), true);
     shortcut("Programs", &dir.join("kern.exe"), true);
     let _ = hidden("reg").args(["delete", RUNKEY, "/v", "Kern", "/f"]).output();
+    let _ = hidden("schtasks").args(["/Delete", "/TN", "KernCore", "/F"]).output();
     let _ = hidden("reg").args(["delete", UKEY, "/f"]).output();
     // the running setup deletes itself after exit
     let cmd = format!("ping 127.0.0.1 -n 3 >nul & del /F /Q \"{}\" & rmdir \"{}\"", me.display(), dir.display());

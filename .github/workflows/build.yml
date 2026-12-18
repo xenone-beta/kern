@@ -19,24 +19,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             src-tauri
+            core
             setup/src-tauri
 
-      - name: Build sensor module
-        run: dotnet publish sensors/KernSensors.csproj -c Release -o src-tauri/resources/sensors
+      - name: Build kern-core
+        run: cargo build --release --manifest-path core/Cargo.toml
 
-      - name: Fetch PawnIO installer
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download -R namazso/PawnIO.Setup -p "*.exe" -O src-tauri/resources/PawnIO_setup.exe --clobber
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build KCPUTemp driver (optional)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: driver
+        run: ./build.ps1
 
       - run: npm install
       - run: npm run build
@@ -46,6 +45,8 @@ jobs:
         run: |
           New-Item -ItemType Directory stage/resources | Out-Null
           Copy-Item src-tauri/target/release/kern.exe stage/
+          Copy-Item core/target/release/kern-core.exe stage/
+          if (Test-Path driver/KCPUTemp.sys) { Copy-Item driver/KCPUTemp.sys, driver/KCPUTemp.cer stage/ }
           Copy-Item src-tauri/resources/* stage/resources/ -Recurse -Exclude .keep
           Compress-Archive -Path stage/* -DestinationPath setup/src-tauri/payload.zip
 

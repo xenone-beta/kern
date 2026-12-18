@@ -8,8 +8,8 @@ const API: &str = "https://api.github.com/repos/xenone-beta/kern/releases/latest
 const PREFIX: &str = "https://github.com/xenone-beta/kern/releases/download/";
 
 #[derive(Serialize)]
-pub struct Info { version: String }
-struct Found { version: String, url: String, sha256: String }
+pub struct Info { version: String, notes: String }
+struct Found { version: String, url: String, sha256: String, notes: String }
 
 fn parts(v: &str) -> Vec<u32> {
     v.trim_start_matches('v').split('.').map(|x| x.parse().unwrap_or(0)).collect()
@@ -30,7 +30,7 @@ fn find(current: &str) -> Result<Option<Found>, String> {
         let digest = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:"));
         if let Some(d) = digest {
             if url.starts_with(PREFIX) && url.ends_with("-setup.exe") {
-                return Ok(Some(Found { version, url: url.to_string(), sha256: d.to_lowercase() }));
+                return Ok(Some(Found { version, url: url.to_string(), sha256: d.to_lowercase(), notes: v["body"].as_str().unwrap_or("").chars().take(4000).collect() }));
             }
         }
     }
@@ -39,7 +39,7 @@ fn find(current: &str) -> Result<Option<Found>, String> {
 
 #[tauri::command(async)]
 pub fn check_update(app: AppHandle) -> Result<Option<Info>, String> {
-    Ok(find(&app.package_info().version.to_string())?.map(|f| Info { version: f.version }))
+    Ok(find(&app.package_info().version.to_string())?.map(|f| Info { version: f.version, notes: f.notes }))
 }
 
 #[tauri::command(async)]
