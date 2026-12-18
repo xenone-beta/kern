@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru"><meta charset="utf-8"><title>Kern Setup</title><link rel="stylesheet" href="style.css">
+<div class="top" data-tauri-drag-region>
+ <svg class="i" viewBox="0 0 24 24" style="color:var(--accent)"><path d="M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5zM9 8v8M15 8l-6 4.5M11.3 11l3.7 5"/></svg>
+ <b>KERN</b><span class="label" data-t="setup"></span><div class="sp" data-tauri-drag-region></div>
+ <button class="win" data-win="minimize"><svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+ <button class="win" data-win="close"><svg class="i" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+</div>
+<main>
+<button class="lang" id="lang"></button>
+
+<section class="page" id="p-welcome" hidden>
+ <div class="hero"><svg class="logo" viewBox="0 0 24 24"><path d="M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5zM9 8v8M15 8l-6 4.5M11.3 11l3.7 5"/></svg>
+  <div><h1>Kern <span class="muted" id="ver"></span></h1><p class="muted" data-t="tag" style="margin-top:6px;max-width:340px"></p>
+   <div style="margin-top:22px"><span class="label" data-t="accent"></span><div class="sw" id="sw" style="margin-top:10px"></div></div></div></div>
+ <div class="row end"><button id="custom" data-t="custom"></button><button class="primary" id="quick" data-t="quick"></button></div>
+</section>
+
+<section class="page" id="p-options" hidden>
+ <h2 data-t="custom"></h2><p class="muted" data-t="customd" style="margin:4px 0 18px"></p>
+ <div class="card">
+  <div class="field"><div class="row" style="flex:1"><input id="dir" type="text"><button id="browse" data-t="browse"></button></div></div>
+  <div class="field"><div><span data-t="desktop"></span></div><div class="tg on" id="t-desktop"></div></div>
+  <div class="field"><div><span data-t="menu"></span></div><div class="tg on" id="t-menu"></div></div>
+  <div class="field"><div><span data-t="auto"></span><small data-t="autod"></small></div><div class="tg" id="t-auto"></div></div>
+ </div>
+ <div class="err" id="oerr"></div><div class="grow"></div>
+ <div class="row end"><button id="back" data-t="back"></button><button class="primary" id="go" data-t="install"></button></div>
+</section>
+
+<section class="page" id="p-progress" hidden>
+ <div class="label" data-t="installing"></div>
+ <div class="pct" style="margin-top:14px"><span id="num">0</span><small>%</small></div>
+ <div class="bar"><i id="bar"></i></div>
+ <div class="steps" id="steps"></div>
+</section>
+
+<section class="page" id="p-done" hidden>
+ <div class="hero"><svg class="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m8 12.3 2.8 2.8L16 9.5"/></svg>
+  <div><h1 id="donet"></h1><p class="muted" id="donep" style="margin-top:6px"></p></div></div>
+ <div class="row"><div class="tg on" id="t-run"></div><span data-t="run"></span><div class="grow"></div><button class="primary" id="finish" data-t="finish"></button></div>
+</section>
+
+<section class="page" id="p-manage" hidden>
+ <h2 data-t="installed"></h2><p class="muted" id="mdesc" style="margin:4px 0 18px"></p>
+ <div class="card"><div class="field"><span class="muted" data-t="where"></span><span id="mdir" style="word-break:break-all;text-align:right"></span></div></div>
+ <div class="err" id="merr"></div><div class="grow"></div>
+ <div class="row end"><button class="danger" id="remove" data-t="remove"></button><button class="primary" id="repair" data-t="repair"></button></div>
+</section>
+</main>
+<script src="app.js"></script></html>

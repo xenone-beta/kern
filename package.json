@@ -1,7 +1,12 @@
 {
   "name": "kern",
-  "version": "0.2.0",
+  "version": "0.2.5",
   "private": true,
-  "scripts": { "dev": "tauri dev", "build": "tauri build" },
-  "devDependencies": { "@tauri-apps/cli": "^2" }
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
 }

@@ -2,3 +2,11 @@ node_modules/
 src-tauri/target/
 src-tauri/gen/
 .DS_Store
+src-tauri/resources/sensors/
+src-tauri/resources/PawnIO_setup.exe
+sensors/bin/
+sensors/obj/
+setup/src-tauri/payload.zip
+setup/src-tauri/target/
+setup/node_modules/
+node_modules/

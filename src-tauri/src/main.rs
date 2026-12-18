@@ -1,6 +1,70 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bench;
 mod fps;
+mod sensors;
+mod update;
+#[cfg(windows)]
+mod amd;
+#[cfg(windows)]
+mod win;
+
+#[cfg(windows)]
+#[link(name = "shell32")]
+extern "system" {
+    fn IsUserAnAdmin() -> i32;
+}
+
+pub(crate) fn is_admin() -> bool {
+    #[cfg(windows)]
+    return unsafe { IsUserAnAdmin() != 0 };
+    #[cfg(not(windows))]
+    false
+}
+
+#[tauri::command]
+fn install_prefs(app: AppHandle) -> String {
+    app.path().app_data_dir().ok()
+        .and_then(|d| std::fs::read_to_string(d.join("install.json")).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn admin_status() -> bool { is_admin() }
+
+fn run_elevated(path: &std::path::Path) -> Result<(), String> {
+    // path goes through an env var, never into the script text; Windows shows the UAC prompt
+    let out = hidden("powershell").env("KERN_RUN", path)
+        .args(["-NoProfile", "-Command", "Start-Process -FilePath $env:KERN_RUN -Verb RunAs -ErrorAction Stop"])
+        .output().map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(()) } else { Err("cancelled".into()) }
+}
+
+#[tauri::command(async)]
+fn relaunch_admin(app: AppHandle) -> Result<(), String> {
+    run_elevated(&std::env::current_exe().map_err(|e| e.to_string())?)?;
+    fps::stop();
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn install_driver(app: AppHandle) -> Result<(), String> {
+    let p = app.path().resolve("resources/PawnIO_setup.exe", tauri::path::BaseDirectory::Resource).map_err(|e| e.to_string())?;
+    if !p.exists() { return Err("missing".into()); }
+    run_elevated(&p)
+}
+
+#[tauri::command]
+fn open_link(which: String) {
+    let url = match which.as_str() {
+        "repo" => "https://github.com/xenone-beta/kern",
+        "releases" => "https://github.com/xenone-beta/kern/releases",
+        "issues" => "https://github.com/xenone-beta/kern/issues",
+        _ => return,
+    };
+    let _ = hidden("explorer").arg(url).spawn();
+}
 
 use nvml_wrapper::{enum_wrappers::device::TemperatureSensor, Nvml};
 use serde::Serialize;
@@ -53,7 +117,7 @@ struct Stats {
     gpu: Option<f32>, gpu_temp: Option<f32>, gpu_name: Option<String>,
     ram_used: u64, ram_total: u64, procs: Vec<Proc>,
     disks: Vec<Disk>, down: f64, up: f64, ping: u32,
-    fps: Option<f32>, fps_low: Option<f32>,
+    fps: Option<f32>, fps_low: Option<f32>, game: Option<String>,
 }
 
 #[derive(Default)]
@@ -180,6 +244,57 @@ fn set_compact(window: tauri::WebviewWindow, on: bool) {
     let _ = window.set_always_on_top(on);
 }
 
+const NOT_GAMES: &[&str] = &[
+    "explorer.exe", "kern.exe", "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "browser.exe", "brave.exe",
+    "vlc.exe", "powerpnt.exe", "code.exe", "applicationframehost.exe", "searchhost.exe", "lockapp.exe",
+];
+
+#[cfg(windows)]
+fn foreground() -> Option<u32> { win::fullscreen_pid() }
+#[cfg(not(windows))]
+fn foreground() -> Option<u32> { None }
+
+#[cfg(windows)]
+fn current_game(sys: &System) -> Option<String> {
+    let p = sys.process(sysinfo::Pid::from_u32(win::fullscreen_pid()?))?;
+    let name = p.name().to_string_lossy().to_string();
+    (!NOT_GAMES.contains(&name.to_lowercase().as_str())).then_some(name)
+}
+#[cfg(not(windows))]
+fn current_game(_: &System) -> Option<String> { let _ = NOT_GAMES; None }
+
+#[tauri::command(async)]
+fn benchmark() -> Result<bench::Result_, String> { bench::run() }
+
+#[tauri::command]
+fn set_overlay(app: AppHandle, on: bool) -> bool {
+    let Some(w) = app.get_webview_window("overlay") else { return false };
+    let was = w.is_visible().unwrap_or(false);
+    if on != was { toggle(&app); }
+    was
+}
+
+#[tauri::command]
+fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
+    let gs = app.global_shortcut();
+    let mut current = HOTKEY.lock().unwrap();
+    let _ = gs.unregister_all();
+    if let Err(e) = bind(&app, &combo) {
+        let _ = bind(&app, &current);
+        return Err(e);
+    }
+    *current = combo;
+    Ok(())
+}
+
+static HOTKEY: Mutex<String> = Mutex::new(String::new());
+
+fn bind(app: &AppHandle, combo: &str) -> Result<(), String> {
+    app.global_shortcut().on_shortcut(combo, |app, _, ev| {
+        if ev.state() == ShortcutState::Pressed { toggle(app); }
+    }).map_err(|e| e.to_string())
+}
+
 fn toggle(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("overlay") {
         if w.is_visible().unwrap_or(false) {
@@ -197,6 +312,10 @@ fn toggle_overlay(app: AppHandle) { toggle(&app); }
 fn sampler(app: AppHandle) {
     let mut sys = System::new();
     let nvml = Nvml::init().ok();
+    #[cfg(windows)]
+    let pdh = win::GpuLoad::new();
+    #[cfg(windows)]
+    let amd = amd::Amd::new();
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_millis(500)).build();
     let mut last_alert: Option<Instant> = None;
     let mut nets = Networks::new_with_refreshed_list();
@@ -247,15 +366,21 @@ fn sampler(app: AppHandle) {
             gpu_name = d.name().ok();
         }
 
-        let frames = fps::read();
+        // any vendor, no extra software
+        #[cfg(windows)]
+        if gpu.is_none() { gpu = pdh.as_ref().and_then(|p| p.read()); }
+        #[cfg(windows)]
+        if gpu_temp.is_none() { gpu_temp = amd.as_ref().and_then(|a| a.temp()); }
+        let frames = fps::read(foreground());
         let stats = Stats {
             disks: disks.list().iter().map(|d| Disk {
                 name: d.mount_point().to_string_lossy().to_string(),
                 used: d.total_space().saturating_sub(d.available_space()), total: d.total_space(),
             }).filter(|d| d.total > 0).collect(),
             down: down as f64 / secs, up: up as f64 / secs, ping: PING.load(Ordering::Relaxed),
+            game: current_game(&sys),
             fps: frames.map(|f| f.0), fps_low: frames.map(|f| f.1),
-            cpu: sys.global_cpu_usage(), threads, cpu_temp: lhm.cpu_temp,
+            cpu: sys.global_cpu_usage(), threads, cpu_temp: sensors::cpu_temp().or(lhm.cpu_temp),
             gpu, gpu_temp, gpu_name,
             ram_used: sys.used_memory(), ram_total: sys.total_memory(), procs,
         };
@@ -293,11 +418,10 @@ fn main() {
         .manage(Mutex::new(Config { cpu_limit: 90.0, gpu_limit: 85.0, title: "Kern".into() }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![set_config, close_app, toggle_overlay, detect_hardware, app_icon, set_fps, place_hud, window_action, set_compact])
+        .invoke_handler(tauri::generate_handler![set_config, close_app, toggle_overlay, detect_hardware, app_icon, set_fps, place_hud, window_action, set_compact, benchmark, set_overlay, set_hotkey, admin_status, install_prefs, relaunch_admin, install_driver, open_link, update::check_update, update::install_update])
         .setup(|app| {
-            if let Err(e) = app.global_shortcut().on_shortcut("ctrl+shift+k", |app, _, ev| {
-                if ev.state() == ShortcutState::Pressed { toggle(app); }
-            }) { eprintln!("shortcut unavailable: {e}"); }
+            *HOTKEY.lock().unwrap() = "ctrl+shift+k".into();
+            if let Err(e) = bind(app.handle(), "ctrl+shift+k") { eprintln!("shortcut unavailable: {e}"); }
             let show = MenuItem::with_id(app, "show", "Kern", true, None::<&str>)?;
             let hud = MenuItem::with_id(app, "hud", "HUD", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход / Quit", true, None::<&str>)?;
@@ -319,6 +443,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            sensors::start(app.handle());
             let handle = app.handle().clone();
             thread::spawn(move || sampler(handle));
             Ok(())

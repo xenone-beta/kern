@@ -90,4 +90,14 @@ body.compact .val{font-size:28px}
 body.compact .ring{width:56px;height:56px}
 body.compact .diag{min-height:44px;padding:8px 12px;margin-bottom:8px}
 body.compact .bar-top b,body.compact .win[data-win=maximize]{display:none}
+.editbar{display:flex;justify-content:flex-end;margin-bottom:10px}
+.editbar button{height:26px;font-size:11px}
+#blocks{display:flex;flex-direction:column;gap:12px}
+.diag{margin-bottom:0}.chart,.minis{margin-top:0}
+.block.off{display:none}
+.editing .block.off{display:block}
+.editing .block.off>:not(.ctl){opacity:.3}
+.ctl{display:none;gap:6px;justify-content:flex-end;margin-bottom:6px}
+.editing .ctl{display:flex}.ctl button{height:26px;font-size:11px}
+body.compact .editbar{display:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
