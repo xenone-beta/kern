@@ -53,7 +53,7 @@ pub fn install_update(app: AppHandle) -> Result<(), String> {
     let path = std::env::temp_dir().join(format!("Kern-{}-{}-setup.exe", f.version, std::process::id()));
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     crate::hidden(&path).arg("--silent").spawn().map_err(|e| e.to_string())?;
-    crate::fps::stop();
+    crate::kcore::shutdown();
     app.exit(0);
     Ok(())
 }
