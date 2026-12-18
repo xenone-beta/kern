@@ -51,14 +51,17 @@ jobs:
           Compress-Archive -Path stage/* -DestinationPath setup/src-tauri/payload.zip
 
       - name: Build installer
-        shell: bash
+        shell: pwsh
         run: |
-          VER=$(node -p "require('./package.json').version")
-          sed -i "s/^version = \".*\"/version = \"$VER\"/" setup/src-tauri/Cargo.toml
+          $ver = node -p "require('./package.json').version"
+          (Get-Content setup/src-tauri/Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content setup/src-tauri/Cargo.toml
           npm install --prefix setup
-          (cd setup && npx tauri build --no-bundle)
-          mkdir dist
-          cp setup/src-tauri/target/release/kern-setup.exe "dist/Kern_${VER}_x64-setup.exe"
+          Push-Location setup
+          npx tauri build --no-bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item setup/src-tauri/target/release/kern-setup.exe "dist/Kern_${ver}_x64-setup.exe"
 
       - uses: actions/upload-artifact@v4
         with:
