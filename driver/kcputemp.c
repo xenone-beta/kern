@@ -15,7 +15,8 @@
 #define IOCTL_KCPU_TEMP CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_READ_ACCESS)
 
 static UNICODE_STRING gDev, gLink;
-static FAST_MUTEX gLock;
+/* A plain mutex keeps IRQL at PASSIVE_LEVEL, unlike a fast mutex which raises it to APC_LEVEL around the HAL bus calls */
+static KMUTEX gLock;
 
 static BOOLEAN Vendor(const char *want)
 {
@@ -61,6 +62,8 @@ static LONG ReadAmd(void)
     ULONG family, vid = 0, addr = 0x00059800, val = 0, raw;
     PCI_SLOT_NUMBER slot;
     LONG milli;
+    BOOLEAN ok = FALSE;
+    int tries;
 
     __cpuid(r, 1);
     family = ((ULONG)r[0] >> 8) & 0xF;
@@ -68,14 +71,26 @@ static LONG ReadAmd(void)
     if (family < 0x17) return -1; /* Zen and newer only */
 
     slot.u.AsULONG = 0; /* bus 0, device 0, function 0: the root complex */
-    ExAcquireFastMutex(&gLock);
-    if (HalGetBusDataByOffset(PCIConfiguration, 0, slot.u.AsULONG, &vid, 0, 4) != 4 || (vid & 0xFFFF) != 0x1022) {
-        ExReleaseFastMutex(&gLock);
-        return -1;
+
+    /* The index (0xB8) / data (0xBC) pair is shared with other software (chipset driver, other monitors) that
+       our mutex cannot lock out. Read the index back after the data: if it is no longer our address, another
+       user of the pair got in between and the value is not ours, so retry. */
+    for (tries = 0; tries < 4 && !ok; tries++) {
+        ULONG idx = 0;
+        KeWaitForSingleObject(&gLock, Executive, KernelMode, FALSE, NULL);
+        if (HalGetBusDataByOffset(PCIConfiguration, 0, slot.u.AsULONG, &vid, 0, 4) != 4 || (vid & 0xFFFF) != 0x1022) {
+            KeReleaseMutex(&gLock, FALSE);
+            return -1;
+        }
+        if (HalSetBusDataByOffset(PCIConfiguration, 0, slot.u.AsULONG, &addr, 0xB8, 4) == 4 &&
+            HalGetBusDataByOffset(PCIConfiguration, 0, slot.u.AsULONG, &val, 0xBC, 4) == 4 &&
+            HalGetBusDataByOffset(PCIConfiguration, 0, slot.u.AsULONG, &idx, 0xB8, 4) == 4 &&
+            idx == addr) {
+            ok = TRUE;
+        }
+        KeReleaseMutex(&gLock, FALSE);
     }
-    HalSetBusDataByOffset(PCIConfiguration, 0, slot.u.AsULONG, &addr, 0xB8, 4);
-    HalGetBusDataByOffset(PCIConfiguration, 0, slot.u.AsULONG, &val, 0xBC, 4);
-    ExReleaseFastMutex(&gLock);
+    if (!ok) return -1;
 
     raw = (val >> 21) & 0x7FF;
     milli = (LONG)(raw * 125);
@@ -126,10 +141,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
 
     RtlInitUnicodeString(&gDev, L"\\Device\\KCPUTemp");
     RtlInitUnicodeString(&gLink, L"\\DosDevices\\KCPUTemp");
-    ExInitializeFastMutex(&gLock);
+    KeInitializeMutex(&gLock, 0);
 
-    st = IoCreateDeviceSecure(drv, 0, &gDev, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE,
-                              &SDDL_DEVOBJ_SYS_ALL_ADM_ALL, NULL, &dev);
+    st = IoCreateDeviceSecure(drv, 0, &gDev, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, TRUE /* exclusive: one client, the core */,
+                              &SDDL_DEVOBJ_SYS_ALL_ADM_RX /* the core only needs to read */, NULL, &dev);
     if (!NT_SUCCESS(st)) return st;
     st = IoCreateSymbolicLink(&gLink, &gDev);
     if (!NT_SUCCESS(st)) { IoDeleteDevice(dev); return st; }

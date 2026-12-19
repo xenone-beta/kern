@@ -1,6 +1,6 @@
 [package]
 name = "kern"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2021"
 
 [build-dependencies]
@@ -16,3 +16,4 @@ sysinfo = "0.33"
 nvml-wrapper = "0.10"
 ureq = "2"
 sha2 = "0.10"
+ed25519-dalek = "2"

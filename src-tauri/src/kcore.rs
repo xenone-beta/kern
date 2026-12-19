@@ -1,18 +1,24 @@
-// Client for kern-core (the bundled privileged helper). Talks to it over 127.0.0.1 with a shared secret.
+// Client for kern-core (the bundled privileged helper).
+//  - talks to it over a named pipe that only SYSTEM and the current user can open (no TCP port, no shared secret)
+//  - only trusts a server whose executable is a known kern-core.exe, so a process that grabbed the pipe name first is ignored
+//  - the privileged copy of the core lives in %ProgramFiles%\Kern, which ordinary users cannot write to; the autostart task
+//    and the "run as administrator" button launch that copy, never the one in the user-writable install folder
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap, fs, io::{BufRead, BufReader, Write}, net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
-    path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Mutex}, thread, time::{Duration, Instant},
+    collections::HashMap, fs::{File, OpenOptions}, io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Mutex}, thread, time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
-const PORT: u16 = 47631;
+const PIPE: &str = r"\\.\pipe\kern-core-v1";
 const TASK: &str = "KernCore";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Default)]
 struct State {
-    connected: bool, admin: bool, temp: Option<f32>, src: String,
-    fps: HashMap<u32, (f32, f32, Instant)>, tx: Option<TcpStream>, error: Option<String>,
+    connected: bool, admin: bool, temp: Option<f32>, src: String, ver: String,
+    fps: HashMap<u32, (f32, f32, Instant)>, tx: Option<File>, error: Option<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -24,66 +30,91 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 #[derive(Serialize)]
-pub struct Status { connected: bool, admin: bool, task: bool, driver: bool, error: Option<String> }
+pub struct Status { connected: bool, admin: bool, task: bool, driver: bool, outdated: bool, error: Option<String> }
 
+/// kern-core.exe next to kern.exe (user-writable install folder): only ever started without privileges from here
 fn core_exe() -> Option<PathBuf> {
     let p = std::env::current_exe().ok()?.with_file_name("kern-core.exe");
     p.exists().then_some(p)
 }
 
-#[cfg(windows)]
-#[link(name = "bcrypt")]
+/// The protected folder that holds the privileged copies
+fn prog_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into())).join("Kern")
+}
+
+fn norm(p: &Path) -> String { p.to_string_lossy().replace('/', "\\").to_lowercase() }
+
+// ---- the pipe -------------------------------------------------------------------------------------------------
+
+fn open_pipe() -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // SECURITY_IDENTIFICATION: even a fake server could not act with our identity
+    OpenOptions::new().read(true).write(true).security_qos_flags(0x0001_0000).open(PIPE)
+}
+
+#[link(name = "kernel32")]
 extern "system" {
-    fn BCryptGenRandom(alg: usize, buf: *mut u8, len: u32, flags: u32) -> i32;
+    fn GetNamedPipeServerProcessId(h: isize, pid: *mut u32) -> i32;
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+    fn QueryFullProcessImageNameW(h: isize, flags: u32, buf: *mut u16, len: *mut u32) -> i32;
+    fn CloseHandle(h: isize) -> i32;
 }
 
-fn make_token() -> Option<String> {
-    let mut b = [0u8; 24];
-    #[cfg(windows)]
-    if unsafe { BCryptGenRandom(0, b.as_mut_ptr(), 24, 2) } != 0 { return None; }
-    #[cfg(not(windows))]
-    return None;
-    #[allow(unreachable_code)]
-    Some(b.iter().map(|x| format!("{x:02x}")).collect())
-}
-
-fn token(app: &AppHandle) -> Option<String> {
-    let dir = app.path().app_data_dir().ok()?;
-    let path = dir.join("core.token");
-    if let Ok(t) = fs::read_to_string(&path) { if t.trim().len() >= 16 { return Some(t.trim().to_string()); } }
-    fs::create_dir_all(&dir).ok()?;
-    let t = make_token()?;
-    fs::write(&path, &t).ok()?;
-    Some(t)
+/// True only if the process on the other end of the pipe runs one of our kern-core.exe files
+fn server_trusted(pipe: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    let mut allowed = vec![norm(&prog_dir().join("kern-core.exe"))];
+    if let Some(p) = core_exe() { allowed.push(norm(&p)); }
+    unsafe {
+        let mut pid = 0u32;
+        if GetNamedPipeServerProcessId(pipe.as_raw_handle() as isize, &mut pid) == 0 { return false; }
+        let h = OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION works across integrity levels
+        if h == 0 { return false; }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(h);
+        ok && allowed.contains(&String::from_utf16_lossy(&buf[..len as usize]).replace('/', "\\").to_lowercase())
+    }
 }
 
 fn task_exists() -> bool {
     crate::hidden("schtasks").args(["/Query", "/TN", TASK]).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
-pub fn start(app: &AppHandle) {
-    let Some(tok) = token(app) else { return };
+pub fn start(_app: &AppHandle) {
     thread::spawn(move || {
-        let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, PORT));
         let mut last_spawn = Instant::now() - Duration::from_secs(60);
         loop {
-            let Ok(stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
-                // not running: start an unprivileged core, unless the logon task is about to start a privileged one
-                if last_spawn.elapsed() > Duration::from_secs(15) {
-                    last_spawn = Instant::now();
-                    if let Some(exe) = core_exe() { if !task_exists() { let _ = crate::hidden(exe).spawn(); } }
+            let stream = match open_pipe() {
+                Ok(f) => f,
+                Err(e) => {
+                    // 2 = no such pipe: the core is not running. Anything else (busy, access denied) is left alone.
+                    // Not running: start an unprivileged core, unless the logon task is about to start a privileged one
+                    if e.raw_os_error() == Some(2) && last_spawn.elapsed() > Duration::from_secs(15) {
+                        last_spawn = Instant::now();
+                        if let Some(exe) = core_exe() { if !task_exists() { let _ = crate::hidden(exe).spawn(); } }
+                    }
+                    thread::sleep(Duration::from_millis(1500));
+                    continue;
                 }
-                thread::sleep(Duration::from_millis(1500));
-                continue;
             };
+            if !server_trusted(&stream) {
+                with(|s| s.error = Some("identity".into()));
+                thread::sleep(Duration::from_secs(5));
+                continue;
+            }
             let Ok(mut w) = stream.try_clone() else { continue };
-            let _ = writeln!(w, "{tok}");
             if WANT_FPS.load(Ordering::Relaxed) { let _ = writeln!(w, "fps 1"); }
             with(|s| { s.connected = true; s.tx = Some(w); s.error = None; });
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            // the server is verified above; still drop anything that is not one of our short lines
+            for line in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
+                if line.len() > 256 { break; }
+                let line = String::from_utf8_lossy(&line).into_owned();
                 let mut p = line.split_whitespace();
                 with(|s| match p.next() {
-                    Some("H") => s.admin = p.next() == Some("1"),
+                    Some("H") => { s.admin = p.next() == Some("1"); s.ver = p.next().unwrap_or("").to_string(); }
                     Some("T") => {
                         let d: i32 = p.next().and_then(|x| x.parse().ok()).unwrap_or(0);
                         s.temp = (d > 0).then_some(d as f32);
@@ -98,7 +129,7 @@ pub fn start(app: &AppHandle) {
                     _ => {}
                 });
             }
-            with(|s| { s.connected = false; s.admin = false; s.temp = None; s.tx = None; s.fps.clear(); });
+            with(|s| { s.connected = false; s.admin = false; s.temp = None; s.tx = None; s.fps.clear(); s.ver.clear(); });
         }
     });
 }
@@ -130,17 +161,13 @@ pub fn fps(prefer: Option<u32>) -> Option<(f32, f32)> {
 pub fn shutdown() { let _ = send("fps 0"); }
 
 pub fn status() -> Status {
-    let (connected, admin, error, driver) = with(|s| (s.connected, s.admin, s.error.clone(), s.src == "driver"));
-    Status { connected, admin, task: task_exists(), driver, error }
+    // outdated: the privileged copy in Program Files is older than this Kern (an update replaces only the user copy)
+    let (connected, admin, error, driver, outdated) =
+        with(|s| (s.connected, s.admin, s.error.clone(), s.src == "driver", s.connected && !s.ver.is_empty() && s.ver != VERSION));
+    Status { connected, admin, task: task_exists(), driver, outdated, error }
 }
 
-/// Restart the core with administrator rights (one UAC prompt)
-pub fn elevate() -> Result<(), String> {
-    let exe = core_exe().ok_or("missing")?;
-    send("quit");
-    thread::sleep(Duration::from_millis(900));
-    crate::run_elevated(&exe)
-}
+// ---- privileged installation ----------------------------------------------------------------------------------
 
 fn run_script(script: &str) -> Result<(), String> {
     // the whole script runs in an elevated PowerShell; paths inside are validated by the caller
@@ -150,35 +177,87 @@ fn run_script(script: &str) -> Result<(), String> {
     if out.status.success() { Ok(()) } else { Err("cancelled".into()) }
 }
 
-fn safe(p: &std::path::Path) -> Result<String, String> {
+fn safe(p: &Path) -> Result<String, String> {
     let s = p.to_string_lossy().to_string();
     if s.contains('\'') || s.contains('"') || s.contains('`') || s.contains('$') { return Err("path".into()); }
     Ok(s)
 }
 
-/// Starts the core with Windows, with highest privileges, without a prompt at every logon
-pub fn install_autostart() -> Result<(), String> {
-    let exe = safe(&core_exe().ok_or("missing")?)?;
+fn sha256_file(p: &Path) -> Result<String, String> {
+    let mut f = File::open(p).map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 { break; }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// PowerShell that copies `src` into the protected folder ($d) and checks the copy against the hash taken here.
+/// The folder is protected, so once the copy is verified nobody without admin rights can change it any more.
+fn copy_checked(src: &Path, name: &str) -> Result<String, String> {
+    let (s, h) = (safe(src)?, sha256_file(src)?);
+    Ok(format!(
+        "Copy-Item -Force '{s}' (Join-Path $d '{name}'); \
+         if ((Get-FileHash (Join-Path $d '{name}') -Algorithm SHA256).Hash.ToLower() -ne '{h}') {{ Remove-Item -Force (Join-Path $d '{name}'); throw 'hash' }}; "
+    ))
+}
+
+/// Creates %ProgramFiles%\Kern: SYSTEM and Administrators full control, Users read and execute only (well-known SIDs, so any Windows language)
+const PREP: &str = "$ErrorActionPreference='Stop'; $d=Join-Path $env:ProgramFiles 'Kern'; New-Item -ItemType Directory -Force $d | Out-Null; \
+    icacls $d /inheritance:r | Out-Null; \
+    icacls $d /grant:r '*S-1-5-18:(OI)(CI)F' | Out-Null; \
+    icacls $d /grant:r '*S-1-5-32-544:(OI)(CI)F' | Out-Null; \
+    icacls $d /grant:r '*S-1-5-32-545:(OI)(CI)RX' | Out-Null; ";
+
+/// Puts the verified core into the protected folder
+fn deploy_script() -> Result<String, String> {
+    let core = core_exe().ok_or("missing")?;
+    Ok(format!(
+        "{PREP} Stop-Process -Name kern-core -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500; {}",
+        copy_checked(&core, "kern-core.exe")?
+    ))
+}
+
+/// Restart the core with administrator rights (one UAC prompt), from the protected folder
+pub fn elevate() -> Result<(), String> {
+    let script = format!("{} Start-Process (Join-Path $d 'kern-core.exe')", deploy_script()?);
     send("quit");
-    run_script(&format!(
-        "$a=New-ScheduledTaskAction -Execute '{exe}'; $t=New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; \
+    thread::sleep(Duration::from_millis(900));
+    run_script(&script)
+}
+
+/// Starts the core with Windows, with highest privileges, without a prompt at every logon. The task runs the protected copy.
+pub fn install_autostart() -> Result<(), String> {
+    let script = format!(
+        "{} $a=New-ScheduledTaskAction -Execute (Join-Path $d 'kern-core.exe'); $t=New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; \
          $s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero); \
          $p=New-ScheduledTaskPrincipal -UserId $env:USERNAME -RunLevel Highest -LogonType Interactive; \
-         Register-ScheduledTask {TASK} -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-Null; Start-ScheduledTask {TASK}"
-    ))
+         Register-ScheduledTask {TASK} -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-Null; Start-ScheduledTask {TASK}",
+        deploy_script()?
+    );
+    send("quit");
+    run_script(&script)
 }
 
 pub fn remove_autostart() -> Result<(), String> {
-    run_script(&format!("Unregister-ScheduledTask {TASK} -Confirm:$false -ErrorAction SilentlyContinue"))
+    run_script(&format!(
+        "Unregister-ScheduledTask {TASK} -Confirm:$false -ErrorAction SilentlyContinue; Stop-Process -Name kern-core -Force -ErrorAction SilentlyContinue; \
+         Remove-Item -Force (Join-Path $env:ProgramFiles 'Kern\\kern-core.exe') -ErrorAction SilentlyContinue"
+    ))
 }
 
-/// Registers and starts the experimental KCPUTemp driver. Windows refuses it unless the signature is trusted.
+/// Registers and starts the experimental KCPUTemp driver from the protected folder. Windows refuses it unless the signature is trusted.
 pub fn install_driver() -> Result<(), String> {
     let sys = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("KCPUTemp.sys");
     if !sys.exists() { return Err("missing".into()); }
-    let sys = safe(&sys)?;
-    run_script(&format!(
-        "sc.exe stop KCPUTemp | Out-Null; sc.exe delete KCPUTemp | Out-Null; \
-         sc.exe create KCPUTemp type= kernel start= demand binPath= '{sys}' | Out-Null; sc.exe start KCPUTemp | Out-Null"
-    ))
+    let script = format!(
+        "{PREP} {} $sys=Join-Path $d 'KCPUTemp.sys'; sc.exe stop KCPUTemp | Out-Null; sc.exe delete KCPUTemp | Out-Null; \
+         sc.exe create KCPUTemp type= kernel start= demand binPath= $sys | Out-Null; if ($LASTEXITCODE -ne 0) {{ throw 'create' }}; \
+         sc.exe start KCPUTemp | Out-Null; if ($LASTEXITCODE -ne 0) {{ throw 'start' }}",
+        copy_checked(&sys, "KCPUTemp.sys")?
+    );
+    run_script(&script)
 }

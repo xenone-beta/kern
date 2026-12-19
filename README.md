@@ -7,7 +7,7 @@
 **Монитор ПК для Windows 11: показывает, что происходит с железом и почему лагает**
 
 [![Build](https://github.com/xenone-beta/kern/actions/workflows/build.yml/badge.svg)](https://github.com/xenone-beta/kern/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-0.2.6-c99a4e?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.2.7-c99a4e?style=flat-square)
 ![Windows 11](https://img.shields.io/badge/Windows-11-1b1917?style=flat-square)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-8fa387?style=flat-square&logo=tauri&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-stable-b0635a?style=flat-square&logo=rust&logoColor=white)
@@ -76,8 +76,8 @@ Kern состоит из трёх своих частей, чужих прогр
 | Часть | Что делает |
 |:--|:--|
 | `kern.exe` | Окно, трей, HUD. Работает без прав администратора |
-| `kern-core.exe` | Считает FPS (ETW) и температуру. Только чтение, слушает `127.0.0.1`, общий секрет в профиле пользователя |
-| `KCPUTemp.sys` | Необязательный драйвер: одна функция, температура CPU. Открыть может только администратор |
+| `kern-core.exe` | Считает FPS (ETW) и температуру. Только чтение. Связь через именованный канал: открыть его могут только SYSTEM и ваша учётная запись, сетевых портов нет. Версия с правами администратора лежит в `Program Files\Kern`, куда обычные программы писать не могут |
+| `KCPUTemp.sys` | Необязательный драйвер: одна функция, температура CPU. Открыть может только администратор, и только на чтение, одним клиентом |
 
 > [!WARNING]
 > `KCPUTemp` экспериментальный и не проверялся на железе. Windows 11 загружает только подписанные драйверы.
