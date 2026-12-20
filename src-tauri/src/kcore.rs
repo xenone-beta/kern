@@ -95,10 +95,14 @@ pub fn start(_app: &AppHandle) {
                 Err(e) => {
                     match e.raw_os_error() {
                         // 2 = no such pipe: the core is not running.
-                        // Start an unprivileged core, unless the logon task is about to start a privileged one
+                        // If the logon task exists it owns the privileged core: start it now instead of waiting for the next
+                        // logon (an update or a crash leaves no core until then). Otherwise, or if the task cannot be
+                        // started, run an unprivileged core from the install folder.
                         Some(2) if last_spawn.elapsed() > Duration::from_secs(15) => {
                             last_spawn = Instant::now();
-                            if let Some(exe) = core_exe() { if !task_exists() { let _ = crate::hidden(exe).spawn(); } }
+                            let started = task_exists()
+                                && crate::hidden("schtasks").args(["/Run", "/TN", TASK]).output().map(|o| o.status.success()).unwrap_or(false);
+                            if !started { if let Some(exe) = core_exe() { let _ = crate::hidden(exe).spawn(); } }
                         }
                         // 5 = the pipe exists but we may not open it: a core of another account owns it
                         Some(5) => with(|s| s.error = Some("denied".into())),
@@ -178,11 +182,23 @@ pub fn status() -> Status {
 // ---- privileged installation ----------------------------------------------------------------------------------
 
 fn run_script(script: &str) -> Result<(), String> {
-    // the whole script runs in an elevated PowerShell; paths inside are validated by the caller
-    let out = crate::hidden("powershell").env("KERN_SCRIPT", script)
-        .args(["-NoProfile", "-Command", "Start-Process powershell -Verb RunAs -Wait -ErrorAction Stop -ArgumentList '-NoProfile','-Command',$env:KERN_SCRIPT"])
+    // The script runs in an elevated, hidden PowerShell. Nothing but the exit code gets out of that process, so a failing
+    // step does `throw 'name'` and the wrapper turns the name into a code: hash 11, create 12, start 13, sig 14.
+    let wrapped = format!(
+        "try {{ {script} }} catch {{ $c=@{{hash=11;create=12;start=13;sig=14}}[$_.Exception.Message]; if (-not $c) {{ $c=1 }}; exit $c }}"
+    );
+    let out = crate::hidden("powershell").env("KERN_SCRIPT", wrapped)
+        .args(["-NoProfile", "-Command",
+               "$p=Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile','-Command',$env:KERN_SCRIPT; exit $p.ExitCode"])
         .output().map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err("cancelled".into()) }
+    match out.status.code() {
+        Some(0) => Ok(()),
+        Some(11) => Err("hash".into()),
+        Some(12) => Err("create".into()),
+        Some(13) => Err("start".into()),
+        Some(14) => Err("sig".into()),
+        _ => Err("cancelled".into()), // UAC refused, or the script failed in some other way
+    }
 }
 
 fn safe(p: &Path) -> Result<String, String> {
@@ -264,7 +280,8 @@ pub fn install_driver() -> Result<(), String> {
     let script = format!(
         "{PREP} {} $sys=Join-Path $d 'KCPUTemp.sys'; sc.exe stop KCPUTemp | Out-Null; sc.exe delete KCPUTemp | Out-Null; \
          sc.exe create KCPUTemp type= kernel start= demand binPath= $sys | Out-Null; if ($LASTEXITCODE -ne 0) {{ throw 'create' }}; \
-         sc.exe start KCPUTemp | Out-Null; if ($LASTEXITCODE -ne 0) {{ throw 'start' }}",
+         sc.exe start KCPUTemp | Out-Null; $c=$LASTEXITCODE; \
+         if ($c -ne 0) {{ sc.exe delete KCPUTemp | Out-Null; if ($c -eq 577) {{ throw 'sig' }}; throw 'start' }}",
         copy_checked(&sys, "KCPUTemp.sys")?
     );
     run_script(&script)

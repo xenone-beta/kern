@@ -33,10 +33,10 @@ Object.assign(T.en,{bench:"Benchmark",benchd:"About 6 seconds. Close heavy apps 
  hotkey:"Hotkey",press:"Press a combination...",keyfail:"That combination is taken",autohud:"Show HUD when a game is running",edit:"Edit dashboard",editdone:"Done",up_:"Up",down_:"Down",hide:"Hide",unhide:"Show"});
 Object.assign(T.ru,{tag:"Монитор ПК для Windows",aboutd:"Нагрузка, температуры, FPS и причины тормозов в одном окне. Всё считается на твоём компьютере, данные никуда не отправляются. Единственный сетевой запрос: проверка обновлений на GitHub.",
  upd:"Обновления",updok:"Установлена последняя версия",updnew:"Доступна версия",updcheck:"Проверить",updgo:"Обновить",updbusy:"Загрузка...",updfail:"Не удалось проверить обновления",updbad:"Не удалось обновить",
-  links:"Ссылки",open:"Открыть",rel:"Релизы",bug:"Сообщить об ошибке",drvfail:"Не удалось запустить установку драйвера",elevfail:"Запрос прав отменён"});
+  links:"Ссылки",open:"Открыть",rel:"Релизы",bug:"Сообщить об ошибке",drvfail:"Не удалось запустить установку драйвера",drvsig:"Windows не принял подпись драйвера. Нужен тестовый режим подписи, см. README",drvstart:"Драйвер не запустился",drvmiss:"Файл драйвера не найден",drvon:"Установлен",elevfail:"Запрос прав отменён"});
 Object.assign(T.en,{tag:"PC monitor for Windows",aboutd:"Load, temperatures, FPS and the reasons for lag in one window. Everything is computed on your PC and nothing is sent anywhere. The only network request is the update check on GitHub.",
  upd:"Updates",updok:"You have the latest version",updnew:"Version available:",updcheck:"Check",updgo:"Update",updbusy:"Downloading...",updfail:"Could not check for updates",updbad:"Update failed",
-  links:"Links",open:"Open",rel:"Releases",bug:"Report a bug",drvfail:"Could not start the driver installer",elevfail:"Elevation cancelled"});
+  links:"Links",open:"Open",rel:"Releases",bug:"Report a bug",drvfail:"Could not start the driver installer",drvsig:"Windows rejected the driver signature. Test-signing mode is required, see README",drvstart:"The driver did not start",drvmiss:"Driver file not found",drvon:"Installed",elevfail:"Elevation cancelled"});
 T.ru.admin0="Нужны права администратора: Настройки > Kern";T.en.admin0="Administrator rights needed: open the Kern page";
 T.ru.fpsd="Свой счётчик, ничего скачивать не нужно. Работает с правами администратора (раздел Kern).";T.en.fpsd="Built-in counter, nothing to download. Needs administrator rights (Kern page).";
 Object.assign(T.ru,{missing:"Ядро Kern не найдено",admin:"Для FPS ядру нужны права администратора (раздел Kern)",core:"Ядро Kern",corest:"Состояние",coreon:"Работает",coreoff:"Не запущено",coreadmin:"Работает, администратор",
@@ -167,11 +167,11 @@ $("#updbtn").onclick=async()=>{if(!upd)return checkUpd();const b=$("#updbtn");b.
  try{await invoke("install_update")}catch{toast(t("updbad"));b.disabled=false;b.textContent=t("updgo")}};
 async function coreState(){const c=await invoke("core_status");if(!c)return;
  $("#corest").textContent=!c.connected?t("coreoff"):c.admin?t("coreadmin"):t("coreon");
- $("#coreadm").disabled=!c.connected||c.admin;$("#coreauto").classList.toggle("on",!!c.task);$("#drvbtn").disabled=false}
+ $("#coreadm").disabled=!c.connected||c.admin;$("#coreauto").classList.toggle("on",!!c.task);$("#drvbtn").disabled=!!c.driver;$("#drvbtn").textContent=t(c.driver?"drvon":"drvrun")}
 $("#coreadm").onclick=async()=>{try{await invoke("core_elevate")}catch{toast(t("elevfail"))}setTimeout(coreState,2500)};
 $("#coreauto").onclick=async e=>{const on=!e.currentTarget.classList.contains("on");try{await invoke("core_autostart",{on})}catch{toast(t("elevfail"))}setTimeout(coreState,2500)};
 setInterval(()=>{if(page_=="about")coreState()},3000);
-$("#drvbtn").onclick=()=>invoke("install_driver").then(()=>setTimeout(coreState,2500)).catch(()=>toast(t("drvfail")));
+$("#drvbtn").onclick=()=>invoke("install_driver").then(()=>setTimeout(coreState,2500)).catch(e=>toast(t({sig:"drvsig",start:"drvstart",missing:"drvmiss"}[String(e)]||"drvfail")));
 $$("[data-link]").forEach(b=>b.onclick=()=>invoke("open_link",{which:b.dataset.link}));
 (async()=>{try{if(tauri)$("#ver").textContent=await tauri.app.getVersion()}catch{}coreState()})();
 function i18n(){applyLayout();keyLabel();document.documentElement.lang=lang;$$("[data-t]").forEach(e=>e.textContent=t(e.dataset.t));$("#lang").textContent=lang=="ru"?"English":"Русский";
