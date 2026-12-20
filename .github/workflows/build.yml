@@ -80,7 +80,13 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           test -n "$UPDATE_SIGNING_KEY" || { echo "UPDATE_SIGNING_KEY secret is not set"; exit 1; }
-          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          # A pasted secret can lose its line breaks or gain carriage returns: rebuild a clean PEM from the base64 body
+          body=$(printf '%s' "$UPDATE_SIGNING_KEY" | sed -e 's/-----BEGIN[^-]*-----//g' -e 's/-----END[^-]*-----//g' | tr -d ' \r\n')
+          { echo "-----BEGIN PRIVATE KEY-----"; printf '%s' "$body" | fold -w 64; echo; echo "-----END PRIVATE KEY-----"; } > "$RUNNER_TEMP/key.pem"
+          # the key must belong to the public key built into the app, otherwise no update would ever verify
+          pub=$(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          want=$(sed -n 's/^const UPDATE_PUBKEY: &str = "\([0-9a-f]*\)";/\1/p' src-tauri/src/update.rs)
+          test -n "$want" && test "$pub" = "$want" || { echo "UPDATE_SIGNING_KEY does not match UPDATE_PUBKEY in update.rs"; rm -f "$RUNNER_TEMP/key.pem"; exit 1; }
           for f in dist/*.exe; do openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in "$f" -out "$f.sig"; done
           rm -f "$RUNNER_TEMP/key.pem"
 
