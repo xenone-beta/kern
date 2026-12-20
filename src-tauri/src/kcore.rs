@@ -49,8 +49,11 @@ fn norm(p: &Path) -> String { p.to_string_lossy().replace('/', "\\").to_lowercas
 
 fn open_pipe() -> std::io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
-    // SECURITY_IDENTIFICATION: even a fake server could not act with our identity
-    OpenOptions::new().read(true).write(true).security_qos_flags(0x0001_0000).open(PIPE)
+    // Ask for exactly what the core's DACL grants: FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE.
+    // read(true).write(true) would also ask for FILE_APPEND_DATA, which on a pipe is FILE_CREATE_PIPE_INSTANCE, and the
+    // DACL withholds that on purpose, so Windows would answer "access denied".
+    // SECURITY_IDENTIFICATION: even a fake server could not act with our identity.
+    OpenOptions::new().access_mode(0x0010_0083).security_qos_flags(0x0001_0000).open(PIPE)
 }
 
 #[link(name = "kernel32")]
@@ -90,11 +93,16 @@ pub fn start(_app: &AppHandle) {
             let stream = match open_pipe() {
                 Ok(f) => f,
                 Err(e) => {
-                    // 2 = no such pipe: the core is not running. Anything else (busy, access denied) is left alone.
-                    // Not running: start an unprivileged core, unless the logon task is about to start a privileged one
-                    if e.raw_os_error() == Some(2) && last_spawn.elapsed() > Duration::from_secs(15) {
-                        last_spawn = Instant::now();
-                        if let Some(exe) = core_exe() { if !task_exists() { let _ = crate::hidden(exe).spawn(); } }
+                    match e.raw_os_error() {
+                        // 2 = no such pipe: the core is not running.
+                        // Start an unprivileged core, unless the logon task is about to start a privileged one
+                        Some(2) if last_spawn.elapsed() > Duration::from_secs(15) => {
+                            last_spawn = Instant::now();
+                            if let Some(exe) = core_exe() { if !task_exists() { let _ = crate::hidden(exe).spawn(); } }
+                        }
+                        // 5 = the pipe exists but we may not open it: a core of another account owns it
+                        Some(5) => with(|s| s.error = Some("denied".into())),
+                        _ => {}
                     }
                     thread::sleep(Duration::from_millis(1500));
                     continue;
