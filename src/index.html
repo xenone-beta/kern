@@ -23,16 +23,18 @@
 <section class="view" id="v-overview">
  <div class="editbar"><button id="edit"></button></div><div id="blocks"><div class="block" data-b="diag"><div class="diag" id="diag"><svg class="i" viewBox="0 0 24 24"><path d="M2 12h4l3-7 5 14 3-7h5"/></svg><div><b></b><span></span></div></div>
  </div><div class="block" data-b="cards"><div class="grid" id="cards"></div></div>
- <div class="block" data-b="chart"><div class="card chart"><div class="top"><span class="label" data-t="history"></span><div class="tabs"><button data-s="cpu" class="on">CPU</button><button data-s="gpu">GPU</button><button data-s="ram">RAM</button></div></div>
+ <div class="block" data-b="chart"><div class="card chart"><div class="sensors" id="sensors"></div>
+  <div class="top"><span class="label" data-t="history"></span><div class="tabs" id="ranges"></div></div>
+  <div class="tabs" id="metrics"></div>
   <div class="plot" id="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="gridline" d="M0 25H100M0 50H100M0 75H100"/><path class="area"/><path class="line"/></svg><div class="cursor"></div></div>
-  <div class="tip" id="tip"></div></div>
+  <div class="top tip"><span id="startTime"></span><span id="summary"></span><span id="endTime"></span></div><div class="tip" id="tip"></div></div>
  </div><div class="block" data-b="minis"><div class="minis"><div class="card disks"><span class="label" data-t="disk"></span><div id="disks"></div></div>
   <div class="card"><span class="label" data-t="net"></span><div class="big" id="down"></div><div class="sub" id="up"></div></div>
   <div class="card"><span class="label" data-t="ping"></span><div class="big" id="ping"></div><div class="sub">1.1.1.1</div></div></div></div></div>
 </section>
 <section class="view" id="v-about" hidden><div class="stack">
  <div class="card"><div style="display:flex;gap:16px;align-items:center"><svg viewBox="0 0 24 24" style="width:56px;height:56px;color:var(--accent);stroke-width:1.4"><path d="M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5zM9 8v8M15 8l-6 4.5M11.3 11l3.7 5"/></svg>
-  <div><div style="font-size:22px;letter-spacing:.2em;font-weight:600">KERN</div><div class="muted" style="margin:2px 0 0"><span data-t="tag"></span> · v<span id="ver">0.2.9</span></div></div></div>
+  <div><div style="font-size:22px;letter-spacing:.2em;font-weight:600">KERN</div><div class="muted" style="margin:2px 0 0"><span data-t="tag"></span> · v<span id="ver">0.3.0</span></div></div></div>
   <p class="muted" data-t="aboutd"></p></div>
  <div class="card"><span class="label" data-t="upd"></span>
   <div class="field"><span id="updtext"></span><button id="updbtn"></button></div>
@@ -64,6 +66,9 @@
   <label class="field"><span data-t="opacity"></span><input id="opacity" type="range" min="30" max="100"></label>
   <label class="field">CPU<input type="checkbox" data-m="cpu"></label>
   <label class="field">GPU<input type="checkbox" data-m="gpu"></label>
+  <label class="field">VRAM<input type="checkbox" data-m="vram"></label>
+  <label class="field">GPU · W<input type="checkbox" data-m="power"></label>
+  <label class="field">FPS / 1% Low<input type="checkbox" data-m="fps"></label>
   <label class="field">RAM<input type="checkbox" data-m="ram"></label>
   <label class="field"><span data-t="ping"></span><input type="checkbox" data-m="ping"></label>
   <label class="field"><span>FPS + 1% low</span><input type="checkbox" id="fps"></label>
@@ -74,4 +79,4 @@
 <div class="modal" id="modal" hidden><div class="card"><h2 data-t="hwq"></h2><div class="muted" id="hwbody"></div>
  <div class="acts"><button id="later" data-t="later"></button><button id="scan" class="on" data-t="scan"></button></div></div></div>
 <div class="toast" id="toast"></div>
-<script src="app.js"></script></html>
+<script src="monitor.js"></script><script src="app.js"></script></html>

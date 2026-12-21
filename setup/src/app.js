@@ -47,7 +47,7 @@ $("#finish").onclick=async()=>{if(!removed&&$("#t-run").classList.contains("on")
 (async()=>{st=await invoke("state");o={...o,...st.opts};if(!st.installed)o.dir=st.opts.dir;paint();
  const un=await invoke("wants_uninstall");show(st.installed?"manage":"welcome");if(un&&st.installed)$("#remove").click()})();
 async function mock(c,a){await new Promise(r=>setTimeout(r,60));
- if(c=="state")return{version:"0.2.9",installed:null,opts:{dir:"C:\\Users\\you\\AppData\\Local\\Programs\\Kern",desktop:true,menu:true,autostart:false,lang:"ru",accent:"ochre"}};
+ if(c=="state")return{version:"0.3.0",installed:null,opts:{dir:"C:\\Users\\you\\AppData\\Local\\Programs\\Kern",desktop:true,menu:true,autostart:false,lang:"ru",accent:"ochre"}};
  if(c=="wants_uninstall")return false;
  if(c=="install"){window.__calls=[...(window.__calls||[]),a];for(let i=0;i<=20;i++){progress({pct:i*5,step:Math.min(3,Math.floor(i/6))});await new Promise(r=>setTimeout(r,70))}}
  if(c=="browse")return"D:\\Apps";return null}

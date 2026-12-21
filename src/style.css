@@ -106,3 +106,15 @@ body.compact .editbar{display:none}
 .tg::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform 250ms var(--pop),background 200ms}
 .tg.on{background:color-mix(in srgb,var(--accent) 35%,var(--panel-2))}.tg.on::after{transform:translateX(18px);background:var(--accent)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.sensors{display:grid;grid-template-columns:1.35fr repeat(3,1fr);gap:8px;margin-bottom:16px}
+.sensors div{padding:9px 12px;border-radius:10px;background:linear-gradient(115deg,var(--panel-2),transparent);border:1px solid var(--line)}
+.sensors b{display:block;font-size:16px;font-weight:500;white-space:nowrap}
+.sensors div:first-child b{color:#87bbaa}
+#metrics{margin-top:10px;flex-wrap:wrap}
+#metrics button{padding:0 8px}
+.chart .plot{height:115px;background:linear-gradient(0deg,#ffffff03,transparent)}
+#plot svg{color:var(--ink)}
+#plot .area{fill:var(--ink);opacity:.12}
+#summary{color:var(--text)}
+#tip{text-align:center}
+.chart .tabs button.on{color:var(--text);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel))}

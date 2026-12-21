@@ -1,14 +1,16 @@
 <!DOCTYPE html>
 <html><meta charset="utf-8"><style>
 *{margin:0;box-sizing:border-box}html,body{background:transparent;overflow:hidden}
-.h{margin:4px;padding:10px 12px;border-radius:10px;background:rgba(18,17,15,var(--o,.82));border:1px solid rgba(231,225,214,.1);color:#e7e1d6;font:12px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:8px}
+.h{margin:4px;padding:10px 12px;border-radius:10px;background:rgba(18,17,15,var(--o,.82));border:1px solid rgba(231,225,214,.1);color:#e7e1d6;font:12px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:6px}
 .r{display:grid;grid-template-columns:34px 1fr 38px 34px;gap:8px;align-items:center}.r[hidden]{display:none}
 .l{font-size:10px;letter-spacing:.08em;color:#8d857a}.b{height:3px;background:#302c27;border-radius:3px;overflow:hidden}
 .b i{display:block;height:100%;background:#c99a4e;transform-origin:left;transform:scaleX(0);transition:transform 600ms cubic-bezier(.4,0,.2,1)}
 span{text-align:right}.t{color:#8d857a}
-</style><div class="h">
+.r{line-height:16px}#vram i{background:#87bbaa}#power span{grid-column:2/5}#fps{color:#ebc887}</style><div class="h">
 <div class="r" id="cpu"><div class="l">CPU</div><div class="b"><i></i></div><span></span><span class="t"></span></div>
 <div class="r" id="gpu"><div class="l">GPU</div><div class="b"><i></i></div><span></span><span class="t"></span></div>
+<div class="r" id="vram"><div class="l">VRAM</div><div class="b"><i></i></div><span></span><span></span></div>
+<div class="r" id="power"><div class="l">GPU</div><span></span></div>
 <div class="r" id="ram"><div class="l">RAM</div><div class="b"><i></i></div><span></span><span></span></div>
 <div class="r" id="ping"><div class="l">PING</div><div></div><span></span><span class="t">ms</span></div>
 <div class="r" id="fps" hidden><div class="l">FPS</div><div></div><span></span><span class="t" title="1% low"></span></div>

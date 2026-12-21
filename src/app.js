@@ -1,4 +1,4 @@
-const T={ru:{overview:"Обзор",procs:"Процессы",game:"Игровой режим",settings:"Настройки",history:"Нагрузка за 3 минуты",disk:"Диски",net:"Сеть",ping:"Пинг",top:"Кто грузит систему",
+const T={ru:{overview:"Обзор",procs:"Процессы",game:"Игровой режим",settings:"Настройки",history:"История",disk:"Диски",net:"Сеть",ping:"Пинг",top:"Кто грузит систему",
  close:"Закрыть",closing:"Закрываю...",force:"Принудительно",sure:"Точно?",sys:"Системный",closed:"Закрыто",fail:"Не удалось закрыть",still:"Не закрылось. Возможно, ждёт сохранения",
  ok:"Всё спокойно",okd:"Явных причин для тормозов нет",ram:"Память почти забита",ramd:"Больше всего занимает",cpu:"Процессор перегружен",cpud:"Больше всего грузит",
  hot:"Перегрев",hotd:"Проверь охлаждение и закрой тяжёлые программы",gpu:"Видеокарта на пределе",gpud:"В игре это нормально",
@@ -7,7 +7,7 @@ const T={ru:{overview:"Обзор",procs:"Процессы",game:"Игровой
  general:"Основное",lang:"Язык",tcpu:"Уведомлять при CPU, °C",tgpu:"Уведомлять при GPU, °C",corner:"Положение",opacity:"Прозрачность",c:["Сверху слева","Сверху справа","Снизу слева","Снизу справа"],
   
  hw:"Комплектующие",hwq:"Проверить комплектующие?",hwd:"Kern определит процессор, видеокарту и оперативную память. Занимает пару секунд, данные никуда не отправляются.",scan:"Проверить",later:"Позже",done:"Готово",scanning:"Проверяю...",hwfail:"Не удалось определить. Попробуй ещё раз",none:"Проверка ещё не проводилась"},
-en:{overview:"Overview",procs:"Processes",game:"Game mode",settings:"Settings",history:"Load, last 3 minutes",disk:"Disks",net:"Network",ping:"Ping",top:"Top consumers",
+en:{overview:"Overview",procs:"Processes",game:"Game mode",settings:"Settings",history:"History",disk:"Disks",net:"Network",ping:"Ping",top:"Top consumers",
  close:"Close",closing:"Closing...",force:"Force end",sure:"Sure?",sys:"System",closed:"Closed",fail:"Could not close",still:"Still running. It may be waiting for you to save",
  ok:"All clear",okd:"No obvious cause of lag",ram:"Memory is almost full",ramd:"Biggest user:",cpu:"CPU is overloaded",cpud:"Heaviest app:",
  hot:"Overheating",hotd:"Check cooling and close heavy apps",gpu:"GPU is maxed out",gpud:"Normal in a game",
@@ -26,7 +26,7 @@ const invoke=async(c,a)=>{if(tauri)return tauri.core.invoke(c,a);calls.push([c,a
  if(c=="benchmark")return{cpu_single:812,cpu_multi:9140,ram_gbs:21.4,disk_mbs:1830};
  if(c=="close_app")return a.force?"closed":a.name=="Code.exe"?"running":"closed";return null};
 let lang=get("lang","ru"),last=null,series="cpu",hw=get("hw",null),game=get("game",[]);
-let hud=Object.assign({corner:"tl",opacity:82,cpu:true,gpu:true,ram:true,ping:false},get("hud",{}));
+let hud=Object.assign({corner:"tl",opacity:82,vram:true,power:false,fps:true,cpu:true,gpu:true,ram:true,ping:false},get("hud",{}));
 Object.assign(T.ru,{bench:"Бенчмарк",benchd:"Около 6 секунд. Закрой тяжёлые программы, иначе цифры будут ниже. Диск измеряется записью временного файла 256 МБ, он сразу удаляется.",benchrun:"Запустить",benching:"Измеряю...",benchfail:"Бенчмарк не удался",b:["CPU, одно ядро","CPU, все ядра","Память, копирование","Диск, запись"],
  hotkey:"Горячая клавиша",press:"Нажми сочетание...",keyfail:"Это сочетание занято",autohud:"Включать HUD, когда запущена игра",edit:"Настроить дашборд",editdone:"Готово",up_:"Выше",down_:"Ниже",hide:"Скрыть",unhide:"Показать"});
 Object.assign(T.en,{bench:"Benchmark",benchd:"About 6 seconds. Close heavy apps first. Disk is measured by writing a 256 MB temp file, deleted right after.",benchrun:"Run",benching:"Measuring...",benchfail:"Benchmark failed",b:["CPU, single core","CPU, all cores","Memory, copy","Disk, write"],
@@ -45,7 +45,7 @@ Object.assign(T.ru,{missing:"Ядро Kern не найдено",admin:"Для FP
 Object.assign(T.en,{missing:"Kern core not found",admin:"The core needs administrator rights for FPS (Kern page)",core:"Kern core",corest:"Status",coreon:"Running",coreoff:"Not running",coreadmin:"Running, administrator",
  coreadm:"Administrator rights",coreadmb:"Restart elevated",coreauto:"Start the core with Windows",coreautod:"One UAC prompt, no questions after that",drv:"KCPUTemp driver",drvd:"Experimental. Exact CPU temperature. Windows loads it only with a trusted signature, see README",drvrun:"Install",
  cored:"kern-core ships inside Kern and computes FPS and temperature. Without the driver, temperature comes from Windows thermal zones and may be the board, not the CPU. The CPU card says so.",zone:"Board thermal zone",updnone:"Nothing new",notes:"What is new"});
-const t=k=>T[lang][k],hist={cpu:[],gpu:[],ram:[]},icons={},states={};
+const t=k=>T[lang][k],icons={},states={};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 function toast(m){const e=$("#toast");e.textContent=m;e.classList.add("on");clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove("on"),2600)}
 function config(){const c=+$("#tcpu").value||90,g=+$("#tgpu").value||85;set("tcpu",c);set("tgpu",g);invoke("set_config",{cpuLimit:c,gpuLimit:g,title:t("nt")})}
@@ -56,11 +56,7 @@ function count(e,to){cancelAnimationFrame(e.raf);const from=+e.textContent,t0=pe
 function card(id,v,sub,temp,limit){const c=$("#"+id);count(c.querySelector(".n"),Math.round(v||0));c.querySelector(".sub").textContent=sub||"";
  c.classList.toggle("danger",temp!=null&&temp>=limit);c.classList.toggle("warn",temp!=null&&temp>=limit-10&&temp<limit);
  const f=c.querySelector(".fill");if(f){f.style.strokeDashoffset=75-75*Math.min(temp||0,110)/110;f.style.visibility=temp==null?"hidden":"";c.querySelector(".ring span").textContent=temp==null?"--":Math.round(temp)+"°"}}
-function plot(){const h=hist[series],d=h.map((y,i)=>(i?"L":"M")+(i*100/119).toFixed(2)+" "+(99-y*.98).toFixed(1)).join("");
- $("#plot .line").setAttribute("d",d);$("#plot .area").setAttribute("d",h.length>1?d+`L${((h.length-1)*100/119).toFixed(2)} 100L0 100Z`:"")}
-$("#plot").onmousemove=e=>{const r=e.currentTarget.getBoundingClientRect(),h=hist[series],i=Math.round((e.clientX-r.left)/r.width*119),c=$("#plot .cursor");
- if(h[i]==null){c.style.opacity=0;$("#tip").textContent="";return}c.style.opacity=.6;c.style.left=i/119*100+"%";$("#tip").textContent=series.toUpperCase()+"  "+Math.round(h[i])+"%  ·  -"+Math.round((h.length-1-i)*1.5)+" s"};
-$("#plot").onmouseleave=()=>{$("#plot .cursor").style.opacity=0;$("#tip").textContent=""};
+const monitor = createMonitor();
 const speed=b=>b>1048576?(b/1048576).toFixed(1)+" MB/s":Math.round(b/1024)+" KB/s";
 function icon(box,p){box.textContent=p.name[0].toUpperCase();if(!p.path)return;
  icons[p.path]??=invoke("app_icon",{path:p.path}).catch(()=>null);
@@ -96,11 +92,11 @@ async function watchGame(g){if(!$("#autohud").checked)g=null;
  if(g){misses=0;if(!game_){game_=g;hudByUs=!(await invoke("set_overlay",{on:true}))}}
  else if(game_&&++misses>=4){game_=null;if(hudByUs)invoke("set_overlay",{on:false});hudByUs=false}}
 function render(s,push=true){last=s;if(push)watchGame(s.game);const lc=+$("#tcpu").value,lg=+$("#tgpu").value,rp=s.ram_total?s.ram_used/s.ram_total*100:0,g=b=>(b/G).toFixed(1);
- if(push)for(const [k,v] of [["cpu",s.cpu],["gpu",s.gpu],["ram",rp]]){hist[k].push(v||0);if(hist[k].length>120)hist[k].shift()}
+ monitor.update(s,push);
  card("cpu",s.cpu,s.cpu_temp==null?t("notemp"):(s.cpu_temp_src=="zone"?t("zone")+" · ":"")+(hw?.cpu||s.threads+" "+t("threads")),s.cpu_temp,lc);
  card("gpu",s.gpu,s.gpu==null&&s.gpu_temp==null?t("nogpu"):(s.gpu_name||hw?.gpus?.join(", ")),s.gpu_temp,lg);
  card("ram",rp,`${g(s.ram_used)} / ${g(s.ram_total)} ${t("gb")}`,null,0);
- plot();
+
  const dk=$("#disks");if(dk.children.length!=s.disks.length)dk.replaceChildren(...s.disks.map(()=>{const d=el("div","disk");d.append(el("span"),el("div","meter"));d.lastChild.append(el("i"));return d}));
  s.disks.forEach((d,i)=>{const n=dk.children[i];n.firstChild.textContent=`${d.name}   ${Math.round(d.used/G)} / ${Math.round(d.total/G)} ${t("gb")}`;n.querySelector("i").style.transform=`scaleX(${d.used/d.total})`});
  $("#down").textContent="↓ "+speed(s.down);$("#up").textContent="↑ "+speed(s.up);$("#ping").textContent=s.ping?s.ping+" ms":"--";
@@ -185,7 +181,7 @@ invoke("install_prefs").then(raw=>{try{const pr=JSON.parse(raw||"{}");if(ACC[pr.
 i18n();
 if(!get("seen",false))$("#modal").hidden=false;
 if(tauri)tauri.event.listen("stats",e=>render(e.payload));
-else{let k=0;const m=()=>{k++;render({cpu:42+Math.sin(k/4)*14+Math.random()*8,threads:16,cpu_temp:64,cpu_temp_src:"zone",gpu:68+Math.cos(k/6)*16+Math.random()*6,gpu_temp:78,gpu_name:"NVIDIA GeForce RTX 4070",ram_used:19.4*G,ram_total:32*G,
+else{let k=0;const m=()=>{k++;render({cpu:42+Math.sin(k/4)*14+Math.random()*8,threads:16,cpu_temp:64,cpu_temp_src:"zone",gpu:68+Math.cos(k/6)*16+Math.random()*6,gpu_temp:78,vram_used:7.3*G,vram_total:12*G,gpu_watts:172,gpu_fan:48,cpu_mhz:4560,gpu_name:"NVIDIA GeForce RTX 4070",ram_used:19.4*G,ram_total:32*G,
  disks:[{name:"C:\\",used:612*G,total:931*G},{name:"D:\\",used:1204*G,total:1863*G}],down:8.4*2**20,up:640*1024,ping:23,fps:144,fps_low:97,
  procs:[["chrome.exe",12.4,6.2],["Code.exe",6.1,2.3],["Discord.exe",2.8,.9],["Telegram.exe",1.2,.6],["dwm.exe",1,.3]].map(([name,cpu,r])=>({name,path:null,cpu,ram:r*G,protected:name=="dwm.exe"}))})};
- for(let j=0;j<110;j++)m();setInterval(m,1500)}
+ for(let j=0;j<110;j++){demoTime=Date.now()-(109-j)*1500;m()}demoTime=null;setInterval(m,1500)}

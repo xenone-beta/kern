@@ -115,6 +115,8 @@ pub(crate) fn hidden(program: impl AsRef<OsStr>) -> Command {
 #[derive(Serialize, Clone)]
 struct Stats {
     cpu: f32, threads: usize, cpu_temp: Option<f32>, cpu_temp_src: String,
+    vram_used: Option<u64>, vram_total: Option<u64>,
+    gpu_watts: Option<f32>, gpu_fan: Option<u32>, cpu_mhz: Option<u64>,
     gpu: Option<f32>, gpu_temp: Option<f32>, gpu_name: Option<String>,
     ram_used: u64, ram_total: u64, procs: Vec<Proc>,
     disks: Vec<Disk>, down: f64, up: f64, ping: u32,
@@ -307,7 +309,7 @@ fn sampler(app: AppHandle) {
         let secs = tick.elapsed().as_secs_f64().max(0.1);
         tick = Instant::now();
         let (down, up) = nets.values().fold((0u64, 0u64), |a, n| (a.0 + n.received(), a.1 + n.transmitted()));
-        sys.refresh_cpu_usage();
+        sys.refresh_cpu_all();
         sys.refresh_memory();
         sys.refresh_processes(ProcessesToUpdate::All, true);
         let threads = sys.cpus().len().max(1);
@@ -332,6 +334,15 @@ fn sampler(app: AppHandle) {
             (0..n.device_count().ok()?).filter_map(|i| n.device_by_index(i).ok())
                 .max_by_key(|d| d.memory_info().map(|m| m.total).unwrap_or(0))
         });
+        let memory = best.as_ref().and_then(|d| d.memory_info().ok());
+        let gpu_watts = best.as_ref().and_then(|d| d.power_usage().ok())
+            .map(|mw| mw as f32 / 1000.0);
+        let gpu_fan = best.as_ref().and_then(|d| d.fan_speed(0).ok());
+        let mut clocks = sys.cpus().iter().map(|c| c.frequency()).filter(|v| *v > 0);
+        let cpu_mhz = clocks.next().map(|first| {
+            let (sum, count) = clocks.fold((first, 1u64), |(sum, n), v| (sum + v, n + 1));
+            sum / count
+        });
         if let Some(d) = best {
             if let Ok(u) = d.utilization_rates() { gpu = Some(u.gpu as f32); }
             if let Ok(t) = d.temperature(TemperatureSensor::Gpu) { gpu_temp = Some(t as f32); }
@@ -354,7 +365,9 @@ fn sampler(app: AppHandle) {
             game: current_game(&sys),
             fps: frames.map(|f| f.0), fps_low: frames.map(|f| f.1),
             cpu: sys.global_cpu_usage(), threads, cpu_temp: cpu_t.0, cpu_temp_src: cpu_t.1,
-            gpu, gpu_temp, gpu_name,
+            gpu, gpu_temp, gpu_name, gpu_watts, gpu_fan, cpu_mhz,
+            vram_used: memory.as_ref().map(|m| m.used),
+            vram_total: memory.as_ref().map(|m| m.total),
             ram_used: sys.used_memory(), ram_total: sys.total_memory(), procs,
         };
 
